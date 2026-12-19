@@ -140,10 +140,11 @@ window.NET = (() => {
   const r2 = v => Math.round(v * 100) / 100;
   const pack = () => ({ r: G.round, n: G.noise, k: G.keys, e: G.event,
     s: G.surv.map(q => [q.name, q.i, q.j, r2(q.ang), q.torch ? 1 : 0, q.alive ? 1 : 0, q.hidden ? 1 : 0, q.bottles, q.ghost ? 1 : 0, q.body]),
-    it: G.items.map(q => [q.t, q.i, q.j]), l: [G.lis.i, G.lis.j, r2(G.lis.rot)], st: [G.sta.i, G.sta.j, r2(G.sta.rot)] });
+    dr: G.doors, it: G.items.map(q => [q.t, q.i, q.j]), l: [G.lis.i, G.lis.j, r2(G.lis.rot)], st: [G.sta.i, G.sta.j, r2(G.sta.rot)] });
   const unpack = d => {
     newGame(d.s.map(q => q[0]));
     G.round = d.r; G.noise = d.n; G.keys = d.k; G.event = d.e;
+    G.doors = d.dr || [0, 1, 2, 3]; applyDoors(G.doors);
     d.s.forEach(([name, i, j, ang, torch, alive, hidden, bottles, ghost, body]) => {
       const q = G.surv.find(z => z.name === name); Object.assign(q, { i, j, x: px(i), y: py(j), ang, torch: !!torch, alive: !!alive, hidden: !!hidden, bottles, ghost: !!ghost, body });
     });

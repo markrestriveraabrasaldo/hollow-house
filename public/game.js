@@ -3,14 +3,63 @@ const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 const $ = id => document.getElementById(id);
 const { T, OX, OY, COLS, ROWS } = GRID;
 const img = {};
-for (const n of ['house.jpg', 'dad.png', 'mia.png', 'leo.png', 'mom.png', 'stalker.png', 'listener.png']) { const i = new Image(); i.src = n; img[n.split('.')[0]] = i; }
+for (const n of ['house.jpg', 'house_walls.jpg', 'dad.png', 'mia.png', 'leo.png', 'mom.png', 'stalker.png', 'listener.png']) { const i = new Image(); i.src = n; img[n.split('.')[0]] = i; }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const px = i => OX + i * T, py = j => OY + j * T;
 const key = (i, j) => i + ',' + j;
 const RANGE = 300, SPREAD = 0.5;
 
 // ---------------------------------------------------------------- the grid
-const occ = (x, y) => { const cx = x >> 2, cy = y >> 2; return cx < 0 || cy < 0 || cx >= OCC_W || cy >= OCC_H || OCC.charCodeAt(cy * OCC_W + cx) === 49; };
+// ---------------------------------------------------------------- doorways
+// house.jpg shows every doorway open and house_walls.jpg shows none. Each game opens a random set:
+// a closed one is painted back from house_walls.jpg and blocked in the grid and the light map.
+const DOORWAYS = [
+  { name: 'kitchen to bedroom', box: [850, 260, 23, 34], walk: [19, 4], r: [[18, 4], [19, 4]] },
+  { name: 'study to front hall', box: [390, 540, 21, 34], walk: [7, 11], r: [[6, 11], [7, 11]] },
+  { name: 'front hall to bathroom', box: [760, 500, 21, 34], r: [[16, 10]] },
+  { name: 'bathroom to storeroom', box: [968, 500, 22, 34], walk: [22, 10], r: [[21, 10], [22, 10]] },
+  { name: 'living room to hallway', box: [133, 362, 34, 28], d: [[1, 6]] },
+  { name: 'kitchen to hallway', box: [533, 364, 34, 19], d: [[11, 6]] },
+  { name: 'bedroom to hallway', box: [1133, 364, 34, 19], d: [[26, 6]] },
+];
+const BASE = JSON.parse(JSON.stringify({ walk: GRID.walk, blockR: GRID.blockR, blockD: GRID.blockD }));
+const OCCA = new Uint8Array(OCC_W * OCC_H);
+let closedDoors = [];
+function applyDoors(open) {
+  const b = JSON.parse(JSON.stringify(BASE)); GRID.walk = b.walk; GRID.blockR = b.blockR; GRID.blockD = b.blockD;
+  for (let k = 0; k < OCCA.length; k++) OCCA[k] = OCC.charCodeAt(k) === 49 ? 1 : 0;
+  closedDoors = DOORWAYS.filter((_, n) => !open.includes(n));
+  for (const d of closedDoors) {
+    if (d.walk) GRID.walk[d.walk[1]][d.walk[0]] = 0;
+    for (const [i, j] of d.r || []) GRID.blockR[j][i] = 1;
+    for (const [i, j] of d.d || []) GRID.blockD[j][i] = 1;
+    const [x, y, w, h] = d.box;
+    for (let cy = y >> 2; cy <= (y + h) >> 2; cy++) for (let cx = x >> 2; cx <= (x + w) >> 2; cx++) OCCA[cy * OCC_W + cx] = 1;
+  }
+}
+// the largest group of squares that one square can cut off from the front door: big means a trap
+function worstTrap() {
+  const cells = []; for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) if (walk(i, j)) cells.push([i, j]);
+  const reach = skip => { const seen = new Set([key(12, 10)]), st = [[12, 10]]; while (st.length) { const [i, j] = st.pop(); for (const [di, dj] of DIRS) { const k = key(i + di, j + dj); if (k !== skip && !seen.has(k) && canGo(i, j, di, dj)) { seen.add(k); st.push([i + di, j + dj]); } } } return seen.size; };
+  const all = reach(null); if (cells.length - all > 2) return Infinity; // a stray square or two (like the window nook) is not a room
+  let worst = 0; for (const [i, j] of cells) if (!(i === 12 && j === 10)) worst = Math.max(worst, all - 1 - reach(key(i, j)));
+  return worst;
+}
+// four or five doorways a game, redrawn until no room of more than a few squares hangs off a single square
+function pickDoors() {
+  for (let tries = 0; tries < 200; tries++) {
+    const n = Math.random() < 0.5 ? 4 : 5, open = DOORWAYS.map((_, k) => k).sort(() => Math.random() - 0.5).slice(0, n).sort((a, b) => a - b);
+    applyDoors(open); if (worstTrap() <= 24) return open;
+  }
+  const all = DOORWAYS.map((_, k) => k); applyDoors(all); return all;
+}
+// keys: one in each part of the house, from spots that are fair (not on the Listener, not by the door)
+const KEY_SPOTS = [
+  [[5, 5], [1, 1], [8, 1], [2, 4], [4, 12], [1, 9]],
+  [[23, 1], [21, 2], [17, 2], [12, 1], [20, 5], [16, 5]],
+  [[25, 11], [25, 13], [18, 12], [26, 9], [19, 13], [23, 10]],
+];
+const occ = (x, y) => { const cx = x >> 2, cy = y >> 2; return cx < 0 || cy < 0 || cx >= OCC_W || cy >= OCC_H || OCCA[cy * OCC_W + cx] === 1; };
 const walk = (i, j) => i >= 0 && j >= 0 && i < COLS && j < ROWS && GRID.walk[j][i] === 1;
 function canGo(i, j, di, dj) {
   const ni = i + di, nj = j + dj;
@@ -69,11 +118,12 @@ const tip = () => 'TIP  ' + TIPS[Math.random() * TIPS.length | 0];
 const PEOPLE = [['Dad', '#d79a3a'], ['Mia', '#4fb3bd'], ['Leo', '#9bb84a'], ['Mom', '#c77fb0']];
 let G, cam = { x: 640, y: 360, z: 1 }, camTo = { x: 640, y: 360, z: 1 }, tclock = 0;
 function newGame(names) {
+  const doors = pickDoors(), keys = KEY_SPOTS.map(l => { const ok = l.filter(([i, j]) => walk(i, j)); const [i, j] = ok[Math.random() * ok.length | 0]; return { t: 'key', i, j }; });
   const starts = [[11, 10], [12, 10], [13, 10], [12, 11]], use = PEOPLE.map((p, n) => [...p, n]).filter(p => !names || names.includes(p[0]));
   G = {
     round: 1, phase: 'cover', cur: 0, mode: 'move', noise: 0, keys: 0, event: null, busy: false,
     surv: use.map(([name, color, n]) => ({ name, color, i: starts[n][0], j: starts[n][1], x: px(starts[n][0]), y: py(starts[n][1]), ang: -Math.PI / 2, torch: true, alive: true, hidden: false, bottles: name === 'Mia' ? 1 : 0, plan: null, ghost: false, body: null, flick: Math.random() * 9 })),
-    items: [{ t: 'key', i: 23, j: 1 }, { t: 'key', i: 25, j: 11 }, { t: 'key', i: 5, j: 5 }, { t: 'bottle', i: 12, j: 4 }, { t: 'bottle', i: 3, j: 10 }, { t: 'bottle', i: 20, j: 8 }, { t: 'bottle', i: 17, j: 11 }],
+    doors, items: [...keys, { t: 'bottle', i: 12, j: 4 }, { t: 'bottle', i: 3, j: 10 }, { t: 'bottle', i: 20, j: 8 }, { t: 'bottle', i: 17, j: 11 }],
     lis: { i: 25, j: 5, x: px(25), y: py(5), rot: Math.PI, heard: null, show: 0 },
     sta: { i: 2, j: 2, x: px(2), y: py(2), rot: 0, show: 0, frozen: false },
     rings: [], fx: [], flash: 0,
@@ -330,7 +380,7 @@ function draw(dt) {
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cv.width, cv.height);
   if (!G) return;
   world(ctx);
-  if (img.house.complete && img.house.naturalWidth) ctx.drawImage(img.house, 0, 0, 1280, 720);
+  if (img.house.complete && img.house.naturalWidth) { ctx.drawImage(img.house, 0, 0, 1280, 720); if (img.house_walls.complete && img.house_walls.naturalWidth) for (const { box: [x, y, w, h] } of closedDoors) ctx.drawImage(img.house_walls, x, y, w + 1, h + 1, x, y, w + 1, h + 1); }
   const plan = G.phase === 'plan', me = plan ? cur() : null;
   for (const s of G.surv) { if (!s.alive) continue; if (plan && s !== me && !sees(me, s.x, s.y) && Math.hypot(s.x - me.x, s.y - me.y) > (me.ghost ? 100 : 60)) continue; sprite(img[s.name.toLowerCase()], s.x, s.y, s.ang, 58, s.hidden ? 0.3 : 1); }
   // darkness with torch beams cut out
