@@ -6,6 +6,11 @@ const NAMES = ['Dad', 'Mia', 'Leo', 'Mom'];
 const TTL = 30 * 60 * 1000; // a game with no TV attached is kept this long
 
 export class Room extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    // keepalive pings are answered without waking the game up
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}'));
+  }
   // ---- helpers
   sockets(role) { return this.ctx.getWebSockets().filter(ws => (ws.deserializeAttachment() || {}).role === role); }
   tv() { return this.sockets('tv')[0] || null; }
@@ -43,7 +48,11 @@ export class Room extends DurableObject {
       ws.serializeAttachment({ role: 'tv' });
       await this.ctx.storage.put('active', Date.now());
       await this.ctx.storage.deleteAlarm();
-      this.send(ws, { t: 'room', code, players: this.taken() });
+      // the round in play and every move already saved for it, so a TV that reloaded carries on where it was
+      const turn = await this.ctx.storage.get('turn'), plans = (await this.ctx.storage.get('plans')) || {};
+      const moves = {}; if (turn && plans.round === turn.round) for (const [n, p] of Object.entries(plans.by || {})) moves[n] = p.plan;
+      this.send(ws, { t: 'room', code, players: this.taken(), turn: turn || null, moves });
+      for (const p of this.sockets('phone')) this.send(p, { t: 'hostback' });
       return;
     }
 
@@ -76,6 +85,13 @@ export class Room extends DurableObject {
       // TV to one phone or to all; the latest of each is kept for phones that reconnect
       const last = m.to === '*' ? { '*': m.msg } : { ...((await this.ctx.storage.get('last')) || {}), [m.to]: m.msg };
       await this.ctx.storage.put('last', last);
+      // a new round: it is saved, and the moves of the round before are let go
+      if (m.to === '*' && m.msg && m.msg.t === 'plan') {
+        await this.ctx.storage.put('turn', { round: m.msg.round, state: m.msg.state });
+        const plans = (await this.ctx.storage.get('plans')) || {};
+        if (plans.round !== m.msg.round) await this.ctx.storage.put('plans', { round: m.msg.round, by: {} });
+      }
+      if (m.to === '*' && m.msg && m.msg.t === 'end') await this.ctx.storage.delete(['turn', 'plans']);
       for (const p of this.sockets('phone')) if (m.to === '*' || p.deserializeAttachment().name === m.to) this.send(p, m.msg);
       return;
     }
@@ -83,6 +99,19 @@ export class Room extends DurableObject {
     if (m.t === 'kick' && me.role === 'tv') {
       for (const p of this.sockets('phone')) if (p.deserializeAttachment().name === m.name) { this.send(p, { t: 'kicked' }); p.serializeAttachment({ role: null }); }
       this.send(ws, { t: 'left', name: m.name, players: this.taken() });
+      return;
+    }
+
+    if (m.t === 'move' && me.role === 'phone') {
+      // a phone's move is saved before it is acknowledged, and a move sent twice counts once
+      if (typeof m.id !== 'string' || m.id.length > 40) return;
+      const turn = await this.ctx.storage.get('turn');
+      if (!turn || turn.round !== m.round) return this.send(ws, { t: 'ack', id: m.id, ok: false, reason: 'stale' });
+      const plans = (await this.ctx.storage.get('plans')) || {};
+      const by = plans.round === m.round ? plans.by || {} : {};
+      if (!by[me.name]) { by[me.name] = { id: m.id, plan: m.plan }; await this.ctx.storage.put('plans', { round: m.round, by }); }
+      this.send(ws, { t: 'ack', id: m.id, ok: true });
+      this.send(this.tv(), { t: 'from', name: me.name, msg: { t: 'plan', round: m.round, plan: by[me.name].plan } });
       return;
     }
 

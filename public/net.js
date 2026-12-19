@@ -22,10 +22,25 @@ window.NET = (() => {
       if (ws) { ws.onclose = null; try { ws.close(); } catch (e) {} }
       at = c;
       const s = ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?code=' + encodeURIComponent(c));
-      s.onopen = () => { retry = 0; net.online(true); (first || hello)(); };
-      s.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } net.on(m); };
+      s.onopen = () => { retry = 0; heard = Date.now(); net.online(true); (first || hello)(); };
+      s.onmessage = e => { heard = Date.now(); let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (m.t !== 'pong') net.on(m); };
       s.onclose = () => { if (ws !== s) return; net.online(false); setTimeout(() => { if (ws === s) open(c); }, Math.min(5000, 400 * 2 ** retry++)); };
     };
+    // like Manila Tycoon: ping while open, and replace a connection that has gone quiet instead of trusting it
+    let heard = 0;
+    const abandon = () => { const s = ws; if (!s || !at) return; ws = null; try { s.onclose = null; s.close(); } catch (e) {} net.online(false); open(at); };
+    setInterval(() => {
+      if (!ws || !at) return;
+      if (ws.readyState === 1) { if (Date.now() - heard > 12000) return abandon(); ws.send('{"t":"ping"}'); }
+    }, 4000);
+    // a phone that wakes up, or a network that comes back: check at once rather than many seconds later
+    const wake = () => {
+      if (document.visibilityState === 'hidden' || !at) return;
+      if (!ws || ws.readyState > 1) return open(at);
+      if (ws.readyState === 1) { const asked = Date.now(), s = ws; ws.send('{"t":"ping"}'); setTimeout(() => { if (ws === s && heard < asked) abandon(); }, 3000); }
+    };
+    for (const e of ['pageshow', 'online']) addEventListener(e, wake);
+    document.addEventListener('visibilitychange', wake);
     const send = m => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
     connect = onOpen => {
       hello = onOpen;
@@ -165,7 +180,16 @@ window.NET = (() => {
     };
     net.lobby = lobby;
     net.on = m => {
-      if (m.t === 'room') { code = m.code; sessionStorage.hhRoom = code; players = m.players; if (MODE === 'ws') joinUrl = location.origin + '/play?room=' + code; lobby(); sendState(); }
+      if (m.t === 'room') {
+        code = m.code; sessionStorage.hhRoom = code; players = m.players; if (MODE === 'ws') joinUrl = location.origin + '/play?room=' + code;
+        // the server keeps the round in play and the moves already made: carry on from there
+        if (m.turn && m.turn.state) {
+          const same = G && G.round === m.turn.round && ['waiting', 'reveal'].includes(G.phase);
+          if (!same) { unpack(m.turn.state); net.tvTurn(); }
+          for (const [n2, plan] of Object.entries(m.moves || {})) onPlan(n2, { t: 'plan', round: m.turn.round, plan });
+          status();
+        } else { lobby(); sendState(); }
+      }
       else if (m.t === 'joined' || m.t === 'left') {
         players = m.players; lobby(); status();
         if (m.t === 'joined' && G && G.phase === 'waiting') sendTo(m.name);
@@ -176,8 +200,8 @@ window.NET = (() => {
     net.init = () => {
       $('ctitle').textContent = 'HOLLOW HOUSE'; $('tip').textContent = '';
       if (MODE === 'room') { $('ctext').textContent = 'Opening a room for the phones…'; $('go').style.display = 'none'; }
-      // a TV that reloads mid-game picks up at the start of the same round
-      try { const g = sessionStorage.hhGame && JSON.parse(sessionStorage.hhGame); if (g && g.phase === 'waiting') { G = g; G.rings = []; G.fx = []; hud(); rollEvent(); setTimeout(() => net.tvTurn(), 300); } } catch (e) {}
+      // a TV that reloads mid-game picks up at the start of the same round: in the room preview from this tab, otherwise from the server
+      if (MODE === 'room') try { const g = sessionStorage.hhGame && JSON.parse(sessionStorage.hhGame); if (g && g.phase === 'waiting') { G = g; G.rings = []; G.fx = []; hud(); rollEvent(); setTimeout(() => net.tvTurn(), 300); } } catch (e) {}
       // like a party game: a start page first, and the room with its QR opens when someone presses START GAME
       if (MODE === 'ws' && !sessionStorage.hhRoom) {
         $('ctext').innerHTML = 'A co-op horror game for the whole family. The TV shows the house. Everyone plays on their own phone.<br><br>Turn the sound on.';
@@ -234,6 +258,7 @@ window.NET = (() => {
 
   // ================================================================ phone
   if (role === 'phone') {
+    const pending = () => { try { return JSON.parse(sessionStorage.hhPending || 'null'); } catch (e) { return null; } };
     let planRound = 0, name = store.hhName || null, lockedRound = +(sessionStorage.hhLocked || 0), lastPlan = null;
     code = (new URLSearchParams(location.search).get('room') || store.hhCode || '').toUpperCase();
     const pick = taken => {
@@ -261,7 +286,12 @@ window.NET = (() => {
     net.on = m => {
       if (m.t === 'names') { code = m.code; if (!$('code') || G.phase === 'title') pick(m.taken); }
       else if (m.t === 'error') { if (G.phase !== 'title') pick([]); $('skillText').textContent = m.text; name = null; store.removeItem('hhName'); }
-      else if (m.t === 'welcome') {
+      else if (m.t === 'ack') {
+        const p = pending(); if (p && p.id === m.id) sessionStorage.removeItem('hhPending');
+      } else if (m.t === 'hostback') {
+        $('net').textContent = '';
+      } else if (m.t === 'welcome') {
+        const pm = pending(); if (pm && MODE === 'ws') raw(Object.assign({ t: 'move' }, pm));
         store.hhName = name; store.hhCode = code; $('who').innerHTML = '';
         const p = PEOPLE.find(q => q[0] === name);
         if (G.phase === 'title' || G.phase === 'end') cover('YOU ARE ' + name.toUpperCase(), SKILL[name][0] + '. ' + SKILL[name][1] + '<br><br>Waiting for the TV to start.<br><button id="change" class="ghost small">CHANGE SURVIVOR</button>', null, p[1]);
@@ -305,7 +335,12 @@ window.NET = (() => {
     net.sendPlan = () => {
       const s = G.surv[G.cur], p = s.plan;
       lastPlan = { i: p.i, j: p.j, path: p.path, ang: p.ang, torch: p.torch, throwAt: p.throwAt, hide: p.hide, knock: p.knock };
-      raw({ t: 'up', msg: { t: 'plan', round: G.round, plan: lastPlan } });
+      if (MODE === 'ws') {
+        // the move is kept on this phone until the server says it has it, and sent again after any drop
+        const p = { id: Math.random().toString(36).slice(2) + Date.now().toString(36), round: G.round, plan: lastPlan };
+        sessionStorage.hhPending = JSON.stringify(p); raw(Object.assign({ t: 'move' }, p));
+        setTimeout(function again() { const q = pending(); if (q && q.id === p.id) { raw(Object.assign({ t: 'move' }, q)); setTimeout(again, 4000); } }, 4000);
+      } else raw({ t: 'up', msg: { t: 'plan', round: G.round, plan: lastPlan } });
       lockedRound = G.round; sessionStorage.hhLocked = G.round; G.phase = 'locked'; say('', 0.1); buttons(); lockedCover();
     };
   }

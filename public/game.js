@@ -303,10 +303,11 @@ function finish(title, text) {
 }
 
 // ---------------------------------------------------------------- draw
-const dark = document.createElement('canvas'); dark.width = cv.width; dark.height = cv.height; const dx = dark.getContext('2d');
+// the darkness is drawn small and stretched: the stretch gives the soft edge that a blur filter would, at a fraction of the cost
+const DS = 1 / 3, dark = document.createElement('canvas'); dark.width = Math.ceil(cv.width * DS); dark.height = Math.ceil(cv.height * DS); const dx = dark.getContext('2d');
 const grain = document.createElement('canvas'); grain.width = grain.height = 256;
 { const g = grain.getContext('2d'), id = g.createImageData(256, 256); for (let i = 0; i < id.data.length; i += 4) { const v = Math.random() * 255; id.data[i] = id.data[i + 1] = id.data[i + 2] = v; id.data[i + 3] = 255; } g.putImageData(id, 0, 0); }
-function world(c) { const k = cam.z * SCL; c.setTransform(k, 0, 0, k, cv.width / 2 - cam.x * k, cv.height / 2 - cam.y * k); }
+function world(c, f = 1) { const k = cam.z * SCL * f; c.setTransform(k, 0, 0, k, cv.width * f / 2 - cam.x * k, cv.height * f / 2 - cam.y * k); }
 function sprite(im, x, y, rot, size, alpha) { if (!im.complete || !im.naturalWidth) return; ctx.save(); ctx.translate(x, y); ctx.rotate(rot + Math.PI / 2); if (alpha !== undefined) ctx.globalAlpha *= alpha; ctx.drawImage(im, -size / 2, -size / 2, size, size); ctx.restore(); }
 function poly(c, pts) { c.beginPath(); c.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]); c.closePath(); }
 function monsters() { const L = G.lis, S = G.sta; sprite(img.listener, L.x, L.y, L.rot, 100); sprite(img.stalker, S.x + (S.frozen ? (Math.random() - 0.5) : 0), S.y, S.rot, 84); }
@@ -319,8 +320,8 @@ function draw(dt) {
   const plan = G.phase === 'plan', me = plan ? cur() : null;
   for (const s of G.surv) { if (!s.alive) continue; if (plan && s !== me && !sees(me, s.x, s.y) && Math.hypot(s.x - me.x, s.y - me.y) > (me.ghost ? 100 : 60)) continue; sprite(img[s.name.toLowerCase()], s.x, s.y, s.ang, 58, s.hidden ? 0.3 : 1); }
   // darkness with torch beams cut out
-  world(dx); dx.globalCompositeOperation = 'source-over'; dx.save(); dx.setTransform(1, 0, 0, 1, 0, 0); dx.clearRect(0, 0, cv.width, cv.height); dx.fillStyle = plan ? 'rgba(2,4,6,0.9)' : 'rgba(2,4,6,0.86)'; dx.fillRect(0, 0, cv.width, cv.height); dx.restore();
-  dx.globalCompositeOperation = 'destination-out'; if ('filter' in dx) dx.filter = 'blur(3px)';
+  world(dx, DS); dx.globalCompositeOperation = 'source-over'; dx.save(); dx.setTransform(1, 0, 0, 1, 0, 0); dx.clearRect(0, 0, dark.width, dark.height); dx.fillStyle = plan ? 'rgba(2,4,6,0.9)' : 'rgba(2,4,6,0.86)'; dx.fillRect(0, 0, dark.width, dark.height); dx.restore();
+  dx.globalCompositeOperation = 'destination-out';
   const cones = [];
   for (const s of G.surv) {
     if ((plan && s !== me) || (!s.alive && !plan)) continue;
@@ -331,8 +332,7 @@ function draw(dt) {
     const g = dx.createRadialGradient(s.x, s.y, 6, s.x, s.y, reach()); g.addColorStop(0, `rgba(0,0,0,${fl})`); g.addColorStop(0.55, `rgba(0,0,0,${fl * 0.8})`); g.addColorStop(1, 'rgba(0,0,0,0)');
     dx.fillStyle = g; poly(dx, pts); dx.fill(); cones.push({ s, pts, fl });
   }
-  if ('filter' in dx) dx.filter = 'none';
-  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(dark, 0, 0); world(ctx);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(dark, 0, 0, cv.width, cv.height); world(ctx);
   // creatures only exist on screen where a beam touches them (or for a moment after they take someone)
   for (const c of cones) { ctx.save(); poly(ctx, c.pts); ctx.clip(); ctx.globalAlpha = Math.min(1, c.fl); monsters(); const f = ctx.createRadialGradient(c.s.x, c.s.y, reach() * 0.45, c.s.x, c.s.y, reach()); f.addColorStop(0, 'rgba(2,4,6,0)'); f.addColorStop(1, 'rgba(2,4,6,0.6)'); ctx.globalAlpha = 1; ctx.fillStyle = f; ctx.fillRect(c.s.x - 400, c.s.y - 400, 800, 800); ctx.restore(); }
   for (const m of [G.lis, G.sta]) if (m.show > 0) { m.show -= dt; ctx.save(); ctx.globalAlpha = Math.min(1, m.show); sprite(m === G.lis ? img.listener : img.stalker, m.x, m.y, m.rot, m === G.lis ? 100 : 84); ctx.restore(); }
