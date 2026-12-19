@@ -51,7 +51,7 @@ const TIPS = [
   'Ghosts can see creatures that are near them.',
   'Stand beside a fallen friend to bring them back.',
   'Ghosts can knock. The Listener cannot tell the difference.',
-  'The noise meter fades by one each round. Past halfway, everything is faster.',
+  'The noise meter fades by one each round. Past halfway the Stalker speeds up, and near the top the Listener does too.',
   'You only see a creature inside a torch beam.',
   'Two torches cover more of a room than one.',
   'Each survivor can carry two bottles.',
@@ -282,7 +282,7 @@ async function reveal() {
     const near = alive().filter(s => !s.hidden).map(s => ({ s, d: bfs(L.i, L.j, 1).dist[key(s.i, s.j)] })).filter(o => o.d !== undefined).sort((a, b) => a.d - b.d)[0];
     if (near) target = { i: near.s.i, j: near.s.j }; else if (L.heard) target = { i: L.heard[0], j: L.heard[1] };
   }
-  const lsp = G.noise >= 6 ? 4 : 3;
+  const lsp = G.noise >= 8 ? 3 : 2; // survivors move 1 quietly or 3 loud, so a 3-4 square Listener left no escape
   if (target) {
     const b = bfs(L.i, L.j, 60), p = (key(target.i, target.j) in b.dist) ? pathTo(b, target.i, target.j) : [];
     const lured = target.who === 'knock'; if (p.length > 1) say(lured ? 'The Listener crawls toward the knocking.' : 'Something crawls through the ' + room(L.x, L.y) + '.', 3.5);
