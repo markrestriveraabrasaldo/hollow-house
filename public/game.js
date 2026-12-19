@@ -1,0 +1,428 @@
+// Hollow House: one playable turn-based round loop. World units are the 1280 x 720 house map.
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const $ = id => document.getElementById(id);
+const { T, OX, OY, COLS, ROWS } = GRID;
+const img = {};
+for (const n of ['house.jpg', 'dad.png', 'mia.png', 'leo.png', 'mom.png', 'stalker.png', 'listener.png']) { const i = new Image(); i.src = n; img[n.split('.')[0]] = i; }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const px = i => OX + i * T, py = j => OY + j * T;
+const key = (i, j) => i + ',' + j;
+const RANGE = 300, SPREAD = 0.5;
+
+// ---------------------------------------------------------------- the grid
+const occ = (x, y) => { const cx = x >> 2, cy = y >> 2; return cx < 0 || cy < 0 || cx >= OCC_W || cy >= OCC_H || OCC.charCodeAt(cy * OCC_W + cx) === 49; };
+const walk = (i, j) => i >= 0 && j >= 0 && i < COLS && j < ROWS && GRID.walk[j][i] === 1;
+function canGo(i, j, di, dj) {
+  const ni = i + di, nj = j + dj;
+  if (!walk(ni, nj)) return false;
+  if (di === 1) return !GRID.blockR[j][i]; if (di === -1) return !GRID.blockR[j][ni];
+  if (dj === 1) return !GRID.blockD[j][i]; return !GRID.blockD[nj][i];
+}
+const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+function bfs(si, sj, max) {
+  const dist = { [key(si, sj)]: 0 }, prev = {}, q = [[si, sj]];
+  while (q.length) {
+    const [i, j] = q.shift(), d = dist[key(i, j)];
+    if (d >= max) continue;
+    for (const [di, dj] of DIRS) if (canGo(i, j, di, dj) && !(key(i + di, j + dj) in dist)) { dist[key(i + di, j + dj)] = d + 1; prev[key(i + di, j + dj)] = [i, j]; q.push([i + di, j + dj]); }
+  }
+  return { dist, prev };
+}
+function pathTo(b, i, j) { const p = []; let k = [i, j]; while (k) { p.unshift(k); k = b.prev[key(k[0], k[1])]; } return p; }
+function room(x, y) {
+  if (y < 372) return x < 520 ? 'living room' : x < 860 ? 'kitchen' : 'bedroom';
+  if (y < 462) return 'hallway';
+  return x < 400 ? 'study' : x < 770 ? 'foyer' : x < 980 ? 'bathroom' : 'storage room';
+}
+const HIDES = { '20,1': 'the wardrobe', '23,3': 'under the bed', '5,0': 'behind the curtains', '2,12': 'under the desk', '24,10': 'behind the shelves' };
+const DOORS = [[5, 6], [14, 6], [23, 6], [3, 8], [19, 8], [25, 8]];
+const inExit = s => s.j >= 10 && s.i >= 8 && s.i <= 15;
+
+const TIPS = [
+  'One square is silent. Two or three squares can be heard.',
+  'The Listener is blind. It goes to the loudest sound of the round.',
+  'A smashed bottle is louder than any footstep.',
+  'The Stalker does not move while a torch is on it.',
+  'A hidden survivor is safe, as long as they got there quietly.',
+  'A torch that is off shows you nothing, and hides nothing from the Stalker.',
+  'Keys, bottles and hiding places only show where a torch is pointing.',
+  'Each survivor has one skill. It is on the pass-the-phone screen.',
+  'A pounding heart means something is close to you.',
+  'Ghosts can see creatures that are near them.',
+  'Stand beside a fallen friend to bring them back.',
+  'Ghosts can knock. The Listener cannot tell the difference.',
+  'The noise meter fades by one each round. Past halfway, everything is faster.',
+  'You only see a creature inside a torch beam.',
+  'Two torches cover more of a room than one.',
+  'Each survivor can carry two bottles.',
+  'Everyone alive must be at the front door to leave.',
+];
+const SKILL = {
+  Dad: ['THE LOOKOUT', 'You always know where the Listener is.'],
+  Mia: ['THE SNEAK', 'You can move two squares in silence.'],
+  Leo: ['THE RUNNER', 'You can move up to four squares.'],
+  Mom: ['THE MEDIC', 'You can revive a friend from three squares away.'],
+};
+const quiet = s => (s.name === 'Mia' ? 2 : 1), range = s => (s.name === 'Leo' && !s.ghost ? 4 : 3);
+const tip = () => 'TIP  ' + TIPS[Math.random() * TIPS.length | 0];
+// ---------------------------------------------------------------- state
+const PEOPLE = [['Dad', '#d79a3a'], ['Mia', '#4fb3bd'], ['Leo', '#9bb84a'], ['Mom', '#c77fb0']];
+let G, cam = { x: 640, y: 360, z: 1 }, camTo = { x: 640, y: 360, z: 1 }, tclock = 0;
+function newGame(names) {
+  const starts = [[11, 10], [12, 10], [13, 10], [12, 11]], use = PEOPLE.map((p, n) => [...p, n]).filter(p => !names || names.includes(p[0]));
+  G = {
+    round: 1, phase: 'cover', cur: 0, mode: 'move', noise: 0, keys: 0, event: null, busy: false,
+    surv: use.map(([name, color, n]) => ({ name, color, i: starts[n][0], j: starts[n][1], x: px(starts[n][0]), y: py(starts[n][1]), ang: -Math.PI / 2, torch: true, alive: true, hidden: false, bottles: name === 'Mia' ? 1 : 0, plan: null, ghost: false, body: null, flick: Math.random() * 9 })),
+    items: [{ t: 'key', i: 23, j: 1 }, { t: 'key', i: 25, j: 11 }, { t: 'key', i: 5, j: 5 }, { t: 'bottle', i: 12, j: 4 }, { t: 'bottle', i: 3, j: 10 }, { t: 'bottle', i: 20, j: 8 }, { t: 'bottle', i: 17, j: 11 }],
+    lis: { i: 25, j: 5, x: px(25), y: py(5), rot: Math.PI, heard: null, show: 0 },
+    sta: { i: 2, j: 2, x: px(2), y: py(2), rot: 0, show: 0, frozen: false },
+    rings: [], fx: [], flash: 0,
+  };
+  rollEvent(); hud();
+}
+function rollEvent() {
+  const r = Math.random();
+  G.event = G.round === 1 ? null : r < 0.3 ? { t: 'flicker', text: 'The torches are dying. Every beam is short this round.' } : r < 0.55 ? { t: 'slam', text: 'Somewhere a door will slam. It will be heard.' } : null;
+  $('event').innerHTML = G.event ? '<b>THIS ROUND</b> ' + G.event.text : '';
+}
+function hud() {
+  $('round').textContent = 'ROUND ' + G.round;
+  $('keys').innerHTML = 'KEYS <b>' + G.keys + '</b> / 3';
+  let h = ''; for (let n = 0; n < 12; n++) h += `<i style="height:${5 + n * 1.5}px;opacity:${n < G.noise ? 1 : 0.22};background:${n >= 6 ? '#d9553a' : '#d6cfba'}"></i>`;
+  $('noise').innerHTML = h;
+}
+let wt = 0;
+function say(t, hold) { $('whisper').textContent = t; wt = hold || 3.5; }
+const reach = () => (G.event && G.event.t === 'flicker') ? RANGE * 0.55 : RANGE;
+
+// ---------------------------------------------------------------- light
+function cone(ox, oy, ang, spread, range) {
+  const pts = [[ox, oy]], n = 70;
+  for (let k = 0; k <= n; k++) {
+    const a = ang - spread + 2 * spread * k / n, dx = Math.cos(a), dy = Math.sin(a);
+    let r = 4; for (; r < range; r += 4) if (occ(ox + dx * r, oy + dy * r)) break;
+    pts.push([ox + dx * Math.min(r + 8, range), oy + dy * Math.min(r + 8, range)]);
+  }
+  return pts;
+}
+function sees(s, x, y) {
+  if (!s.alive || !s.torch || s.hidden) return false;
+  const dx = x - s.x, dy = y - s.y, d = Math.hypot(dx, dy);
+  if (d > reach() * 0.95) return false; if (d < 30) return true;
+  let da = Math.atan2(dy, dx) - s.ang; da = Math.atan2(Math.sin(da), Math.cos(da));
+  if (Math.abs(da) > SPREAD * 0.95) return false;
+  for (let r = 8; r < d - 8; r += 5) if (occ(s.x + dx / d * r, s.y + dy / d * r)) return false;
+  return true;
+}
+const litByAny = (x, y) => G.surv.some(s => sees(s, x, y));
+
+// ---------------------------------------------------------------- planning (the phone, passed around)
+function cur() { return G.surv[G.cur]; }
+function startTurn() {
+  if (window.NET && NET.role === 'tv') return NET.tvTurn();
+  if (G.cur >= G.surv.length) return reveal();
+  const s = cur();
+  G.phase = 'cover'; $('cover').style.display = 'flex';
+  $('ctitle').textContent = 'PASS THE PHONE TO ' + s.name.toUpperCase(); $('ctitle').style.color = s.color;
+  $('ctext').textContent = s.ghost ? 'Round ' + G.round + '. You are a ghost. You can see creatures near you, so scout for the others. KNOCK to pull the Listener to you and away from them.' : 'Round ' + G.round + '. ' + SKILL[s.name][0] + '. ' + SKILL[s.name][1]; $('tip').textContent = tip(); $('go').textContent = 'I AM ' + s.name.toUpperCase();
+  buttons();
+}
+function beginPlan() {
+  const s = cur(); $('cover').style.display = 'none'; G.phase = 'plan'; G.mode = 'move';
+  s.plan = { i: s.i, j: s.j, path: [[s.i, s.j]], ang: s.ang, torch: s.torch, throwAt: null, hide: s.hidden, picked: true, knock: false }; if (s.ghost) s.plan.torch = false;
+  s.reachB = bfs(s.i, s.j, range(s));
+  camTo = { x: s.x, y: s.y, z: 2.4 }; MIA.x = s.x; MIA.y = s.y; PANW = 300;
+  say(s.ghost ? 'You are a ghost. Nothing can hurt you. Walk to find the creatures, then tell the others. KNOCK makes the Listener come to you.' : s.hidden ? 'You are hidden. Stay, or tap a square to come out.' : 'Tap a marked square to move, or lock in to stay where you are.', 99);
+  buttons();
+}
+function buttons() {
+  const s = G.phase === 'plan' ? cur() : null, p = s && s.plan, act = !!(p && p.picked);
+  $('who').innerHTML = s ? `<span style="color:${s.color}">${s.name.toUpperCase()}</span><small>${p.picked ? (p.path.length - 1 > quiet(s) ? 'moving loudly' : p.path.length > 1 ? 'sneaking quietly' : 'staying put') : 'choose where to go'}</small><small>${s.ghost ? 'ghost' : 'bottles: ' + s.bottles}</small>` : G.phase === 'reveal' ? '<span>THE REVEAL</span><small>watch the house</small>' : '';
+  for (const b of ['bAim', 'bTorch', 'bThrow', 'bHide', 'bBack', 'bLock']) $(b).disabled = !act;
+  if (!s) return;
+  $('bTorch').textContent = p.torch ? 'TORCH ON' : 'TORCH OFF'; $('bTorch').className = p.torch ? 'ghost' : 'ghost on';
+  $('bAim').className = G.mode === 'aim' ? 'ghost on' : 'ghost';
+  $('bThrow').disabled = !act || s.bottles < 1; $('bThrow').className = (G.mode === 'throw' || p.throwAt) ? 'ghost on' : 'ghost';
+  $('bThrow').textContent = p.throwAt ? 'THROW SET' : 'THROW';
+  const spot = HIDES[key(p.i, p.j)]; $('bHide').disabled = !act || !spot; $('bHide').className = p.hide ? 'ghost on' : 'ghost';
+  $('bHide').textContent = p.hide ? 'HIDING' : 'HIDE';
+  if (s.ghost) {
+    for (const b of ['bAim', 'bTorch', 'bHide']) $(b).disabled = true;
+    $('bThrow').disabled = false; $('bThrow').textContent = p.knock ? 'KNOCKING' : 'KNOCK'; $('bThrow').className = p.knock ? 'ghost on' : 'ghost';
+    $('who').querySelector('small').textContent = p.path.length > 1 ? 'drifting' : 'staying put';
+  }
+}
+function worldOf(e) { const r = cv.getBoundingClientRect(), sx = (e.clientX - r.left) / r.width * cv.width, sy = (e.clientY - r.top) / r.height * cv.height; return { x: (sx - cv.width / 2) / (cam.z * SCL) + cam.x, y: (sy - cv.height / 2) / (cam.z * SCL) + cam.y }; }
+const SCL = cv.width / 1280;
+function tap(e) {
+  if (G.phase !== 'plan') return;
+  const s = cur(), p = s.plan, w = worldOf(e), i = Math.round((w.x - OX) / T), j = Math.round((w.y - OY) / T);
+  if (G.mode === 'move') {
+    if (!(key(i, j) in s.reachB.dist)) return;
+    if (G.surv.some(o => o !== s && o.alive && o.i === i && o.j === j)) { say('Someone is standing there.', 2); return; }
+    p.i = i; p.j = j; p.path = pathTo(s.reachB, i, j); p.picked = true; p.hide = false; p.throwAt = null;
+    if (p.path.length > 1) { const a = p.path[p.path.length - 2]; p.ang = Math.atan2(j - a[1], i - a[0]); }
+    G.mode = s.ghost ? 'move' : 'aim';
+    if (s.ghost) { say('Lock in when ready. Knock if you want the Listener to come here.', 99); buttons(); return; }
+    const spot = HIDES[key(i, j)];
+    say(spot ? 'You could hide ' + (spot.startsWith('the') ? 'in ' : '') + spot + '. Or tap to aim your torch.' : 'Tap anywhere to aim your torch. Then lock in.', 99);
+  } else if (G.mode === 'aim') {
+    const dx = w.x - px(p.i), dy = w.y - py(p.j); if (Math.hypot(dx, dy) > 6) p.ang = Math.atan2(dy, dx);
+  } else if (G.mode === 'throw') {
+    if (!walk(i, j)) return;
+    const d = Math.hypot(i - p.i, j - p.j); if (d > 4.3 || d < 1) { say('Too far. Four squares at most.', 2); return; }
+    p.throwAt = [i, j]; G.mode = 'aim'; say('The bottle will land there. Lock in when ready.', 99);
+  }
+  buttons();
+}
+cv.addEventListener('pointerdown', tap);
+cv.addEventListener('pointermove', e => { if (G && G.phase === 'plan' && G.mode === 'aim' && e.buttons) tap(e); });
+$('bAim').onclick = () => { G.mode = 'aim'; say('Tap anywhere to aim your torch.', 99); buttons(); };
+$('bTorch').onclick = () => { const p = cur().plan; p.torch = !p.torch; say(p.torch ? 'Torch on.' : 'Torch off. You see nothing, and the Stalker is free to walk.', 4); buttons(); };
+$('bThrow').onclick = () => { const p = cur().plan; if (cur().ghost) { p.knock = !p.knock; say(p.knock ? 'You will knock where you end up. The Listener will crawl toward you, away from the living.' : 'No knock.', 5); } else if (p.throwAt) { p.throwAt = null; G.mode = 'aim'; } else { G.mode = 'throw'; say('Tap one of the marked squares. The bottle is loud where it lands.', 99); } buttons(); };
+$('bHide').onclick = () => { const p = cur().plan; p.hide = !p.hide; if (p.hide) { p.throwAt = null; say('You will hide. Torch off, silent, unseen.', 4); } buttons(); };
+$('bBack').onclick = () => { const s = cur(); s.plan.picked = false; G.mode = 'move'; say('Tap a marked square to move.', 99); buttons(); };
+$('bLock').onclick = () => { if (window.NET && NET.role === 'phone') return NET.sendPlan(); G.cur++; say('', 0.1); startTurn(); };
+for (const c of document.querySelectorAll('#layers input')) c.onchange = () => { LAYER[c.dataset.l] = c.checked; applyLayers(); };
+$('bMute').onclick = () => { muted = !muted; $('bMute').textContent = muted ? 'SOUND OFF' : 'SOUND ON'; if (master) master.gain.value = muted ? 0 : 1; };
+$('go').onclick = () => {
+  audioInit(); if (AC) loadBreaths(); if (AC && AC.state === 'suspended') AC.resume().catch(() => {});
+  if (window.NET && NET.go()) return;
+  if (!G || G.phase === 'end' || G.phase === 'title') { newGame(); G.cur = 0; startTurn(); return; }
+  if (G.phase === 'cover') beginPlan();
+};
+
+// ---------------------------------------------------------------- reveal (the TV)
+function ring(x, y, big) { G.rings.push({ x, y, t: 0, big }); }
+async function glide(o, i, j, ms) {
+  const x0 = o.x, y0 = o.y, x1 = px(i), y1 = py(j), t0 = performance.now();
+  if (x1 !== x0 || y1 !== y0) o.rot = Math.atan2(y1 - y0, x1 - x0);
+  return new Promise(res => { (function f() { const k = Math.min(1, (performance.now() - t0) / ms); o.x = x0 + (x1 - x0) * k; o.y = y0 + (y1 - y0) * k; if (k < 1) requestAnimationFrame(f); else { o.i = i; o.j = j; res(); } })(); });
+}
+function catchCheck(m, who) {
+  for (const s of G.surv) if (s.alive && s.i === m.i && s.j === m.j && (!s.hidden || s.loud)) {
+    if (m === G.lis && LAYER.breath) { listenerBreath('took', 1.1, m.x); breathT = 9; }
+    s.alive = false; s.ghost = true; s.hidden = false; s.torch = false; s.body = [s.i, s.j]; G.flash = 1; m.show = 3; sfx.caught(); say(who + ' took ' + s.name + ' in the ' + room(s.x, s.y) + '. Stand beside the body to bring ' + s.name + ' back.', 6); return true;
+  }
+  return false;
+}
+async function reveal() {
+  if (window.NET && NET.onReveal) NET.onReveal();
+  G.phase = 'reveal'; $('cover').style.display = 'none'; buttons();
+  camTo = { x: 640, y: 360, z: 1 }; MIA.x = 640; MIA.y = 360; PANW = 520;
+  say('Everyone has chosen.', 3); await sleep(1300);
+  const noises = [];
+  // 1. survivors move together
+  const movers = G.surv.slice();
+  for (const s of movers) { const p = s.plan; s.loud = !s.ghost && p.path.length - 1 > quiet(s); s.hidden = false; s.torch = !s.ghost && p.torch; }
+  const steps = Math.max(...movers.map(s => s.plan.path.length - 1), 0);
+  for (let k = 1; k <= steps; k++) {
+    await Promise.all(movers.map(async s => {
+      const p = s.plan.path[k]; if (!p) return;
+      if (s.loud) { tone('sine', 95, 45, 0.12, 0.5, px(p[0])); hiss(0.05, 0.2, 700, 'lowpass', px(p[0])); }
+      await glide(s, p[0], p[1], 260); s.ang = s.rot;
+    }));
+  }
+  for (const s of movers) {
+    if (s.ghost) continue;
+    s.ang = s.plan.ang;
+    if (s.loud) { noises.push({ i: s.i, j: s.j, v: 2, who: s.name }); ring(s.x, s.y); G.noise = Math.min(12, G.noise + 1); }
+    for (const it of G.items.filter(it => it.i === s.i && it.j === s.j)) {
+      if (it.t === 'key') { G.keys++; it.gone = true; tone('sine', 1320, 1320, 0.5, 0.25, s.x); tone('sine', 1980, 1980, 0.7, 0.18, s.x, 0.12); say(s.name + ' found a key in the ' + room(s.x, s.y) + '.', 3); await sleep(900); }
+      else if (s.bottles < 2) { s.bottles++; it.gone = true; }
+    }
+    G.items = G.items.filter(it => !it.gone);
+  }
+  hud(); await sleep(350);
+  for (const [m, who] of [[G.lis, 'The Listener'], [G.sta, 'The Stalker']]) if (catchCheck(m, who)) await sleep(2200);
+  // a living friend beside a body brings that survivor back
+  for (const g of G.surv.filter(s => s.ghost)) {
+    if (!g.body) continue; const near = bfs(g.body[0], g.body[1], 3).dist, by = G.surv.find(s => s.alive && near[key(s.i, s.j)] <= (s.name === 'Mom' ? 3 : 1));
+    if (!by || !g.ghost || !g.body) continue;
+    g.ghost = false; g.alive = true; g.torch = true; g.i = g.body[0]; g.j = g.body[1]; g.x = px(g.i); g.y = py(g.j); g.body = null; g.ang = by.ang;
+    for (const [f, at] of [[440, 0], [523.3, 0.16], [659.3, 0.32], [880, 0.5]]) tone('sine', f, f, 1.1, 0.16, g.x, at);
+    ring(g.x, g.y); say(by.name + ' brought ' + g.name + ' back.', 4); await sleep(1700);
+  }
+  for (const g of G.surv.filter(s => s.ghost && s.plan.knock)) {
+    for (const at of [0, 0.22, 0.44]) { tone('sine', 170, 70, 0.14, 0.9, g.x, at); hiss(0.05, 0.25, 500, 'lowpass', g.x, at); }
+    ring(g.x, g.y, true); noises.push({ i: g.i, j: g.j, v: 4, who: 'knock' }); G.noise = Math.min(12, G.noise + 1);
+    say(g.name + ' knocks in the ' + room(g.x, g.y) + '. The Listener heard it.', 4); hud(); await sleep(1700);
+  }
+  // 2. hiding and throwing
+  for (const s of movers) if (s.alive && s.plan.hide && HIDES[key(s.i, s.j)]) { s.hidden = true; s.torch = false; }
+  for (const s of movers) if (s.alive && s.plan.throwAt && s.bottles > 0 && !s.hidden) {
+    s.bottles--; const [ti, tj] = s.plan.throwAt, fx = { x: s.x, y: s.y, x0: s.x, y0: s.y, x1: px(ti), y1: py(tj), t: 0 }; G.fx.push(fx);
+    hiss(0.35, 0.1, 1200, 'bandpass', s.x, 0, 2); await sleep(420); G.fx = G.fx.filter(f => f !== fx);
+    sfx.smash(px(ti)); ring(px(ti), py(tj), true); noises.push({ i: ti, j: tj, v: 5, who: 'glass' }); G.noise = Math.min(12, G.noise + 2);
+    say('Glass breaks in the ' + room(px(ti), py(tj)) + '.', 3); hud(); await sleep(1500);
+  }
+  if (G.event && G.event.t === 'slam') {
+    const d = DOORS[Math.random() * DOORS.length | 0]; tone('sine', 120, 38, 0.3, 1.0, px(d[0])); hiss(0.12, 0.9, 400, 'lowpass', px(d[0])); ring(px(d[0]), py(d[1]), true);
+    noises.push({ i: d[0], j: d[1], v: 3, who: 'door' }); G.noise = Math.min(12, G.noise + 1); say('A door slams near the ' + room(px(d[0]), py(d[1]) - 20) + '.', 3); hud(); await sleep(1300);
+  }
+  // 3. the Listener goes to the loudest thing it heard
+  const L = G.lis, alive = () => G.surv.filter(s => s.alive);
+  let target = null;
+  if (noises.length) { noises.sort((a, b) => b.v - a.v || (Math.hypot(a.i - L.i, a.j - L.j) - Math.hypot(b.i - L.i, b.j - L.j))); target = noises[0]; L.heard = [target.i, target.j]; }
+  else {
+    const near = alive().filter(s => !s.hidden).map(s => ({ s, d: bfs(L.i, L.j, 1).dist[key(s.i, s.j)] })).filter(o => o.d !== undefined).sort((a, b) => a.d - b.d)[0];
+    if (near) target = { i: near.s.i, j: near.s.j }; else if (L.heard) target = { i: L.heard[0], j: L.heard[1] };
+  }
+  const lsp = G.noise >= 6 ? 4 : 3;
+  if (target) {
+    const b = bfs(L.i, L.j, 60), p = (key(target.i, target.j) in b.dist) ? pathTo(b, target.i, target.j) : [];
+    const lured = target.who === 'knock'; if (p.length > 1) say(lured ? 'The Listener crawls toward the knocking.' : 'Something crawls through the ' + room(L.x, L.y) + '.', 3.5);
+    if (p.length > 1 && LAYER.breath) { listenerBreath('moving', 0.9, L.x); breathT = 7; }
+    for (let k = 1; k < p.length && k <= lsp; k++) { if (lured) L.show = 1.6; sfx.scratch(px(p[k][0])); await glide(L, p[k][0], p[k][1], 330); await sleep(130); if (catchCheck(L, 'The Listener')) { await sleep(2200); break; } }
+    if (L.heard && L.i === L.heard[0] && L.j === L.heard[1]) L.heard = null;
+  } else { sfx.croak(L.x, 0.35); say('It is listening.', 2.5); await sleep(900); }
+  await sleep(400);
+  // 4. the Stalker walks, unless a torch held it when the round began to turn
+  const S = G.sta; S.frozen = litByAny(S.x, S.y);
+  if (S.frozen) { say('A torch is on the Stalker. It does not move.', 3); await sleep(1500); }
+  else {
+    const b = bfs(S.i, S.j, 60), prey = alive().filter(s => !s.hidden && key(s.i, s.j) in b.dist).sort((a, c) => b.dist[key(a.i, a.j)] - b.dist[key(c.i, c.j)])[0];
+    if (prey) {
+      const p = pathTo(b, prey.i, prey.j), ssp = G.noise >= 6 ? 2 : 1;
+      say('A floorboard creaks in the ' + room(S.x, S.y) + '.', 3);
+      for (let k = 1; k < p.length && k <= ssp; k++) { sfx.creak(px(p[k][0])); await sleep(520); await glide(S, p[k][0], p[k][1], 420); await sleep(380); if (catchCheck(S, 'The Stalker')) { await sleep(2200); break; } }
+    }
+  }
+  // 5. end of round
+  await sleep(700);
+  const left = alive();
+  if (!left.length) return finish('NO ONE GOT OUT', 'The house keeps you all. You lasted ' + G.round + ' rounds.');
+  if (G.keys >= 3 && left.every(inExit)) return finish(left.length === G.surv.length ? 'EVERYONE GOT OUT' : left.length + ' OF ' + G.surv.length + ' GOT OUT', 'The door gave way on round ' + G.round + '.');
+  if (G.keys >= 3) say('You have all three keys. Get everyone to the front door.', 4);
+  G.noise = Math.max(0, G.noise - 1); G.round++; G.cur = 0; rollEvent(); hud();
+  await sleep(1200); startTurn();
+}
+function finish(title, text) {
+  if (window.NET && NET.onFinish) NET.onFinish(title, text);
+  G.phase = 'end'; $('cover').style.display = 'flex'; $('ctitle').textContent = title; $('ctitle').style.color = '#d6cfba'; $('ctext').textContent = text; $('tip').textContent = tip(); $('go').textContent = 'PLAY AGAIN'; buttons();
+}
+
+// ---------------------------------------------------------------- draw
+const dark = document.createElement('canvas'); dark.width = cv.width; dark.height = cv.height; const dx = dark.getContext('2d');
+const grain = document.createElement('canvas'); grain.width = grain.height = 256;
+{ const g = grain.getContext('2d'), id = g.createImageData(256, 256); for (let i = 0; i < id.data.length; i += 4) { const v = Math.random() * 255; id.data[i] = id.data[i + 1] = id.data[i + 2] = v; id.data[i + 3] = 255; } g.putImageData(id, 0, 0); }
+function world(c) { const k = cam.z * SCL; c.setTransform(k, 0, 0, k, cv.width / 2 - cam.x * k, cv.height / 2 - cam.y * k); }
+function sprite(im, x, y, rot, size, alpha) { if (!im.complete || !im.naturalWidth) return; ctx.save(); ctx.translate(x, y); ctx.rotate(rot + Math.PI / 2); if (alpha !== undefined) ctx.globalAlpha *= alpha; ctx.drawImage(im, -size / 2, -size / 2, size, size); ctx.restore(); }
+function poly(c, pts) { c.beginPath(); c.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]); c.closePath(); }
+function monsters() { const L = G.lis, S = G.sta; sprite(img.listener, L.x, L.y, L.rot, 100); sprite(img.stalker, S.x + (S.frozen ? (Math.random() - 0.5) : 0), S.y, S.rot, 84); }
+function draw(dt) {
+  tclock += dt; cam.x += (camTo.x - cam.x) * Math.min(1, dt * 5); cam.y += (camTo.y - cam.y) * Math.min(1, dt * 5); cam.z += (camTo.z - cam.z) * Math.min(1, dt * 5);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cv.width, cv.height);
+  if (!G) return;
+  world(ctx);
+  if (img.house.complete && img.house.naturalWidth) ctx.drawImage(img.house, 0, 0, 1280, 720);
+  const plan = G.phase === 'plan', me = plan ? cur() : null;
+  for (const s of G.surv) { if (!s.alive) continue; if (plan && s !== me && !sees(me, s.x, s.y) && Math.hypot(s.x - me.x, s.y - me.y) > (me.ghost ? 100 : 60)) continue; sprite(img[s.name.toLowerCase()], s.x, s.y, s.ang, 58, s.hidden ? 0.3 : 1); }
+  // darkness with torch beams cut out
+  world(dx); dx.globalCompositeOperation = 'source-over'; dx.save(); dx.setTransform(1, 0, 0, 1, 0, 0); dx.clearRect(0, 0, cv.width, cv.height); dx.fillStyle = plan ? 'rgba(2,4,6,0.9)' : 'rgba(2,4,6,0.86)'; dx.fillRect(0, 0, cv.width, cv.height); dx.restore();
+  dx.globalCompositeOperation = 'destination-out'; if ('filter' in dx) dx.filter = 'blur(3px)';
+  const cones = [];
+  for (const s of G.surv) {
+    if ((plan && s !== me) || (!s.alive && !plan)) continue;
+    const gr = s.alive ? 36 : 110, g0 = dx.createRadialGradient(s.x, s.y, 2, s.x, s.y, gr); g0.addColorStop(0, 'rgba(0,0,0,0.5)'); g0.addColorStop(1, 'rgba(0,0,0,0)'); dx.fillStyle = g0; dx.fillRect(s.x - gr, s.y - gr, gr * 2, gr * 2);
+    if (!s.alive || !s.torch || s.hidden) continue;
+    const fl = 0.86 + 0.14 * Math.sin(tclock * 31 + s.flick) * Math.sin(tclock * 7.3 + s.flick) - ((G.event && G.event.t === 'flicker' && Math.random() < 0.08) ? 0.5 : 0);
+    const ox = s.x + Math.cos(s.ang) * 22, oy = s.y + Math.sin(s.ang) * 22, pts = cone(occ(ox, oy) ? s.x : ox, occ(ox, oy) ? s.y : oy, s.ang, SPREAD, reach());
+    const g = dx.createRadialGradient(s.x, s.y, 6, s.x, s.y, reach()); g.addColorStop(0, `rgba(0,0,0,${fl})`); g.addColorStop(0.55, `rgba(0,0,0,${fl * 0.8})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+    dx.fillStyle = g; poly(dx, pts); dx.fill(); cones.push({ s, pts, fl });
+  }
+  if ('filter' in dx) dx.filter = 'none';
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(dark, 0, 0); world(ctx);
+  // creatures only exist on screen where a beam touches them (or for a moment after they take someone)
+  for (const c of cones) { ctx.save(); poly(ctx, c.pts); ctx.clip(); ctx.globalAlpha = Math.min(1, c.fl); monsters(); const f = ctx.createRadialGradient(c.s.x, c.s.y, reach() * 0.45, c.s.x, c.s.y, reach()); f.addColorStop(0, 'rgba(2,4,6,0)'); f.addColorStop(1, 'rgba(2,4,6,0.6)'); ctx.globalAlpha = 1; ctx.fillStyle = f; ctx.fillRect(c.s.x - 400, c.s.y - 400, 800, 800); ctx.restore(); }
+  for (const m of [G.lis, G.sta]) if (m.show > 0) { m.show -= dt; ctx.save(); ctx.globalAlpha = Math.min(1, m.show); sprite(m === G.lis ? img.listener : img.stalker, m.x, m.y, m.rot, m === G.lis ? 100 : 84); ctx.restore(); }
+  for (const c of cones) { ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(c.s.x, c.s.y, 4, c.s.x, c.s.y, reach()); g.addColorStop(0, `rgba(255,214,150,${0.09 * c.fl})`); g.addColorStop(1, 'rgba(255,214,150,0)'); ctx.fillStyle = g; poly(ctx, c.pts); ctx.fill(); ctx.globalCompositeOperation = 'source-over'; }
+  // things you can use: marked clearly, but only where a torch reaches or right beside you
+  {
+    const sc = plan ? 1 : 1.6, pulse = 0.5 + 0.5 * Math.sin(tclock * 3), lab = (t, x, y, col) => { ctx.font = `600 ${plan ? 7 : 12}px 'IBM Plex Mono', monospace`; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(0,0,0,0.75)'; ctx.fillText(t, x + 0.7, y + 0.7); ctx.fillStyle = col; ctx.fillText(t, x, y); };
+    for (const k in HIDES) {
+      const [i, j] = k.split(',').map(Number), x = px(i), y = py(j), r = 15, c = 6, taken = G.surv.some(s => s.hidden && s.i === i && s.j === j), nr = s => s.alive && Math.hypot(s.x - x, s.y - y) < 44;
+      if (!(plan ? (sees(me, x, y) || nr(me)) : G.surv.some(s => sees(s, x, y) || nr(s)))) continue;
+      ctx.strokeStyle = taken ? 'rgba(79,179,189,0.35)' : 'rgba(79,179,189,0.85)'; ctx.lineWidth = 2; ctx.beginPath();
+      for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { ctx.moveTo(x + a * r, y + b * (r - c)); ctx.lineTo(x + a * r, y + b * r); ctx.lineTo(x + a * (r - c), y + b * r); }
+      ctx.stroke(); lab(taken ? 'TAKEN' : 'HIDE', x, y + r + (plan ? 9 : 14), 'rgba(79,179,189,0.95)');
+    }
+    for (const it of G.items) {
+      const x = px(it.i), y = py(it.j), near = s => s.alive && Math.hypot(s.x - x, s.y - y) < 44, lit = plan ? (sees(me, x, y) || near(me)) : G.surv.some(s => sees(s, x, y) || near(s));
+      if (!lit) continue;
+      ctx.save(); ctx.translate(x, y); ctx.scale(sc, sc); ctx.globalAlpha = lit ? 1 : 0.7;
+      const col = it.t === 'key' ? '226,192,99' : '132,196,120';
+      const h = ctx.createRadialGradient(0, 0, 2, 0, 0, 17); h.addColorStop(0, `rgba(${col},${0.3 + 0.2 * pulse})`); h.addColorStop(1, `rgba(${col},0)`); ctx.fillStyle = h; ctx.beginPath(); ctx.arc(0, 0, 17, 0, 7); ctx.fill();
+      ctx.strokeStyle = `rgba(${col},${0.5 + 0.4 * pulse})`; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(0, 0, 11 + pulse * 1.5, 0, 7); ctx.stroke();
+      ctx.lineWidth = 2; ctx.lineCap = 'round';
+      if (it.t === 'key') { ctx.strokeStyle = '#f0d27a'; ctx.beginPath(); ctx.arc(-4, 0, 3.4, 0, 7); ctx.moveTo(-0.6, 0); ctx.lineTo(7, 0); ctx.moveTo(4, 0); ctx.lineTo(4, 3.4); ctx.moveTo(7, 0); ctx.lineTo(7, 3); ctx.stroke(); }
+      else { ctx.fillStyle = '#7fbf74'; ctx.beginPath(); ctx.moveTo(-3.2, 7); ctx.lineTo(-3.2, -1); ctx.lineTo(-1.2, -3.5); ctx.lineTo(-1.2, -8); ctx.lineTo(1.2, -8); ctx.lineTo(1.2, -3.5); ctx.lineTo(3.2, -1); ctx.lineTo(3.2, 7); ctx.closePath(); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.fillRect(-1.9, -0.5, 1.1, 5); }
+      ctx.restore();
+      lab(it.t === 'key' ? 'KEY' : 'BOTTLE', x, y + 17 * sc + (plan ? 3 : 6), `rgba(${col},0.95)`);
+    }
+    // the fallen: where the body lies, and the ghost itself
+    for (const g of G.surv) {
+      if (!g.ghost) continue;
+      const x = px(g.body[0]), y = py(g.body[1]);
+      ctx.strokeStyle = g.color; ctx.globalAlpha = 0.55 + 0.35 * pulse; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 13 * sc, 0, 7); ctx.moveTo(x, y - 7 * sc); ctx.lineTo(x, y + 7 * sc); ctx.moveTo(x - 7 * sc, y); ctx.lineTo(x + 7 * sc, y); ctx.stroke(); ctx.globalAlpha = 1;
+      lab('REVIVE ' + g.name.toUpperCase(), x, y - 17 * sc, g.color);
+      if (!plan || g === me) sprite(img[g.name.toLowerCase()], g.x, g.y + Math.sin(tclock * 2 + g.flick) * 2, g.ang, 58, 0.38);
+    }
+    // a ghost sees creatures that are near it; the Lookout always knows where the Listener is
+    if (plan && me.ghost) for (const m of [G.lis, G.sta]) if (Math.hypot(m.x - me.x, m.y - me.y) < 170) { ctx.save(); ctx.globalAlpha = 0.85; sprite(m === G.lis ? img.listener : img.stalker, m.x, m.y, m.rot, m === G.lis ? 100 : 84); ctx.restore(); }
+    if (plan && me.alive && me.name === 'Dad') { const L = G.lis; ctx.strokeStyle = `rgba(217,85,58,${0.5 + 0.4 * pulse})`; ctx.lineWidth = 1.5; for (const r of [9, 16 + pulse * 5]) { ctx.beginPath(); ctx.arc(L.x, L.y, r, 0, 7); ctx.stroke(); } lab('LISTENER', L.x, L.y + 32, 'rgba(217,85,58,0.95)'); }
+  }
+  // planning marks
+  if (plan) {
+    const p = me.plan, b = me.reachB;
+    if (G.mode === 'move') for (const k in b.dist) { const [i, j] = k.split(',').map(Number), d = b.dist[k], q = me.ghost || d <= quiet(me); ctx.fillStyle = q ? 'rgba(214,207,186,0.75)' : 'rgba(215,154,58,0.8)'; ctx.beginPath(); ctx.arc(px(i), py(j), q ? 4 : 5.5, 0, 7); ctx.fill(); }
+    if (p.picked) {
+      ctx.strokeStyle = me.color; ctx.lineWidth = 2; ctx.setLineDash([5, 5]); ctx.beginPath(); p.path.forEach(([i, j], n) => n ? ctx.lineTo(px(i), py(j)) : ctx.moveTo(px(i), py(j))); ctx.stroke(); ctx.setLineDash([]);
+      const x = px(p.i), y = py(p.j); ctx.beginPath(); ctx.arc(x, y, 13, 0, 7); ctx.stroke();
+      if (p.torch && !p.hide && !me.ghost) { ctx.globalAlpha = 0.5; ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, 90, p.ang - SPREAD, p.ang + SPREAD); ctx.closePath(); ctx.stroke(); ctx.globalAlpha = 1; }
+      if (G.mode === 'throw') {
+        ctx.strokeStyle = 'rgba(217,85,58,0.7)'; ctx.beginPath(); ctx.arc(x, y, 4.3 * T, 0, 7); ctx.stroke();
+        // every square the bottle can land on
+        ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.strokeStyle = 'rgba(232,150,120,0.55)'; ctx.fillStyle = 'rgba(217,85,58,0.06)';
+        for (let i = p.i - 5; i <= p.i + 5; i++) for (let j = p.j - 5; j <= p.j + 5; j++) { const d = Math.hypot(i - p.i, j - p.j); if (d < 1 || d > 4.3 || !walk(i, j)) continue; ctx.fillRect(px(i) - T / 2 + 3, py(j) - T / 2 + 3, T - 6, T - 6); ctx.strokeRect(px(i) - T / 2 + 3, py(j) - T / 2 + 3, T - 6, T - 6); }
+        ctx.setLineDash([]); ctx.lineWidth = 2; ctx.strokeStyle = me.color;
+      }
+      if (p.throwAt) { const tx = px(p.throwAt[0]), ty = py(p.throwAt[1]); ctx.strokeStyle = '#d9553a'; ctx.beginPath(); ctx.moveTo(tx - 8, ty - 8); ctx.lineTo(tx + 8, ty + 8); ctx.moveTo(tx + 8, ty - 8); ctx.lineTo(tx - 8, ty + 8); ctx.stroke(); }
+    }
+  }
+  // sound made visible, thrown bottles, name tags
+  for (const r of G.rings) { r.t += dt; const k = r.t / 1.6; ctx.strokeStyle = `rgba(217,85,58,${Math.max(0, 0.8 - k)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(r.x, r.y, (r.big ? 150 : 70) * k + 6, 0, 7); ctx.stroke(); }
+  G.rings = G.rings.filter(r => r.t < 1.6);
+  for (const f of G.fx) { f.t += dt / 0.42; const k = Math.min(1, f.t); ctx.fillStyle = '#9fc08f'; ctx.beginPath(); ctx.arc(f.x0 + (f.x1 - f.x0) * k, f.y0 + (f.y1 - f.y0) * k - Math.sin(k * Math.PI) * 40, 4, 0, 7); ctx.fill(); }
+  ctx.font = `600 ${plan ? 9 : 20}px 'IBM Plex Mono', monospace`; ctx.textAlign = 'center';
+  for (const s of G.surv) { if (plan && s !== me) continue; ctx.fillStyle = s.alive ? s.color : 'rgba(160,160,150,0.5)'; ctx.fillText(s.alive ? s.name.toUpperCase() + (s.hidden ? ' (hidden)' : '') : s.name.toUpperCase() + ' (ghost)', s.x, s.y + (plan ? 30 : 38)); }
+  // grain, vignette, flash
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.11; ctx.globalCompositeOperation = 'overlay';
+  const ox = Math.random() * 256 | 0, oy = Math.random() * 256 | 0; for (let y = -oy; y < cv.height; y += 256) for (let x = -ox; x < cv.width; x += 256) ctx.drawImage(grain, x, y);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  const vg = ctx.createRadialGradient(cv.width / 2, cv.height / 2, cv.height * 0.4, cv.width / 2, cv.height / 2, cv.height * 0.9); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.7)'); ctx.fillStyle = vg; ctx.fillRect(0, 0, cv.width, cv.height);
+  if (G.pulse > 0) { const pg = ctx.createRadialGradient(cv.width / 2, cv.height / 2, cv.height * 0.32, cv.width / 2, cv.height / 2, cv.height * 0.85); pg.addColorStop(0, 'rgba(150,12,8,0)'); pg.addColorStop(1, `rgba(150,12,8,${G.pulse * 0.55})`); ctx.fillStyle = pg; ctx.fillRect(0, 0, cv.width, cv.height); G.pulse -= dt * 1.6; }
+  if (G.flash > 0) { ctx.fillStyle = `rgba(120,10,6,${G.flash * 0.5})`; ctx.fillRect(0, 0, cv.width, cv.height); G.flash -= dt * 0.8; }
+}
+let last = 0;
+function frame(ts) {
+  const dt = Math.min(0.05, (ts - last) / 1000 || 0); last = ts;
+  try { draw(dt); } catch (e) { console.error(e); }
+  if (G && AC) {
+    const al = G.surv.filter(s => s.alive), dmin = m => Math.min(...al.map(s => Math.hypot(s.x - m.x, s.y - m.y)), 999);
+    const who = G.phase === 'plan' ? [cur()].filter(s => s.alive) : al, dm = m => Math.min(...who.map(s => Math.hypot(s.x - m.x, s.y - m.y)), 999);
+    const fear = G.phase === 'end' || G.phase === 'cover' || G.phase === 'title' ? 0 : Math.max(0, Math.min(1, 1 - (Math.min(dm(G.lis), dm(G.sta)) - 50) / 230));
+    ambience(dt, fear);
+    const ear = G.phase === 'plan' ? cur() : { x: 640, y: 360 }, dL = Math.hypot(G.lis.x - ear.x, G.lis.y - ear.y), ph = Math.sin(tclock * 1.9);
+    // the Listener breathes on its own clock: sniffing when far, a wet rasp nearer, the closest breath right beside you
+    const near = Math.max(0, 1 - dL / (G.phase === 'plan' ? 420 : 900)); breathFollow(G.lis.x);
+    breathT -= dt; if (breathT <= 0 && LAYER.breath && G.phase !== 'cover' && G.phase !== 'end' && G.phase !== 'title') { if (!breathBuf.mid) loadBreaths(); if (near > 0.04) { const kind = near > 0.72 ? 'close' : near > 0.35 ? 'mid' : 'far'; const d = listenerBreath(kind, 0.25 + near ** 1.1 * 1.1, G.lis.x); breathT = d ? d * 0.8 + 1.5 + Math.random() * 3 : 1; } else breathT = 1.5; }
+    beatT -= dt; if (beatT <= 0) { if (fear > 0.03) { if (LAYER.heart) sfx.beat(0.75 + fear * 0.6); G.pulse = 0.35 + fear * 0.65; } beatT = 1.05 - fear * 0.68; }
+  }
+  if (wt > 0 && wt < 50) { wt -= dt; if (wt <= 0) $('whisper').textContent = ''; }
+  requestAnimationFrame(frame);
+}
+let beatT = 1, breathT = 1;
+G = null; newGame(); G.phase = 'title'; buttons();
+if (window.NET) NET.init();
+requestAnimationFrame(frame);

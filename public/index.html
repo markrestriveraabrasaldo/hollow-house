@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hollow House (TV)</title>
+<meta name="claude:search" content="A playable turn-based prototype of a co-op horror party game seen from above. Four survivors each choose a move in secret by passing the phone, then a reveal plays out in a dark house lit only by torch cones while a blind creature follows noise and another moves only when unlit. Find three keys and get everyone to the front door. Dark grainy look with synthesized sound.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Special+Elite&family=IBM+Plex+Mono:wght@400;600&display=swap">
+<style>
+  html, body { margin: 0; background: #050505; color: #d6cfba; min-height: 100%; }
+  body { font-family: 'IBM Plex Mono', monospace; display: flex; flex-direction: column; align-items: center; }
+  #wrap { position: relative; width: min(100vw, 1100px, max(320px, (100vh - 215px) * 1.7778)); margin: 0 auto; touch-action: none; user-select: none; -webkit-user-select: none; }
+  canvas { display: block; width: 100%; height: auto; background: #000; }
+  .sh { text-shadow: 0 1px 3px #000, 0 0 8px #000; }
+  #hud { position: absolute; left: 0; right: 0; top: 0; padding: 6px 10px; display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; pointer-events: none; }
+  #hud h1 { margin: 0; font: 400 clamp(13px, 3.2vw, 22px) 'Special Elite', monospace; letter-spacing: 3px; }
+  #round, #keys { font-size: clamp(10px, 2.5vw, 14px); color: #a39d8a; }
+  #keys b { color: #e2c063; font-weight: 600; }
+  #noise { display: flex; align-items: flex-end; gap: 2px; height: 22px; }
+  #noise i { width: 4px; background: #d6cfba; display: block; }
+  #event { position: absolute; left: 10px; right: 10px; top: clamp(30px, 8vw, 50px); font-size: clamp(10px, 2.5vw, 14px); color: #d6cfba; pointer-events: none; }
+  #event b { color: #d9553a; font-weight: 600; letter-spacing: 1px; }
+  #whisper { position: absolute; left: 10px; right: 10px; bottom: 6px; font: 400 clamp(13px, 3.1vw, 19px) 'Special Elite', monospace; color: #d9553a; pointer-events: none; min-height: 1.3em; }
+  #cover { position: absolute; inset: 0; background: rgba(0,0,0,0.93); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; padding: 16px; }
+  #cover h2 { margin: 0; font: 400 clamp(20px, 5.4vw, 40px) 'Special Elite', monospace; letter-spacing: 4px; }
+  #cover p { margin: 0; font-size: clamp(11px, 2.7vw, 15px); line-height: 1.5; color: #a39d8a; max-width: 36em; }
+  button { font-family: 'Special Elite', monospace; cursor: pointer; border: 0; color: #0b0a08; background: #d6cfba; min-height: 46px; padding: 8px 14px; font-size: 16px; letter-spacing: 1.5px;
+           clip-path: polygon(0 6%, 2% 0, 98% 3%, 100% 0, 99% 94%, 97% 100%, 1% 97%); }
+  button:disabled { opacity: 0.3; cursor: default; }
+  button.ghost { background: #16140f; color: #d6cfba; border-bottom: 2px solid #4a463c; }
+  button.on { background: #13211f; color: #4fb3bd; border-bottom: 2px solid #4fb3bd; }
+  #bar { width: min(100vw, 1100px, max(320px, (100vh - 215px) * 1.7778)); margin: 0 auto; box-sizing: border-box; padding: 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #who { width: 100%; font: 400 18px 'Special Elite', monospace; letter-spacing: 2px; display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; }
+  #who small { font: 400 12px 'IBM Plex Mono', monospace; color: #a39d8a; letter-spacing: 0; }
+  #help { width: min(100vw, 1100px, max(320px, (100vh - 215px) * 1.7778)); margin: 0 auto; box-sizing: border-box; padding: 0 12px 20px; font-size: 12.5px; line-height: 1.55; color: #a39d8a; }
+  #help b { color: #d6cfba; font-weight: 600; }
+  #help summary { cursor: pointer; color: #d6cfba; padding: 8px 0; }
+  #tip { margin: 22px 20px 0; min-height: 1.4em; font-size: 12.5px; letter-spacing: 0.08em; color: #a39d8a; text-align: center; }
+  #legend { width: min(100vw, 1100px, max(320px, (100vh - 215px) * 1.7778)); margin: 0 auto; box-sizing: border-box; padding: 0 12px 6px; display: flex; gap: 6px 18px; flex-wrap: wrap; font-size: 11.5px; letter-spacing: 0.06em; color: #a39d8a; }
+  #legend span { display: inline-flex; align-items: center; gap: 6px; }
+  #legend i { display: inline-block; width: 11px; height: 11px; box-sizing: border-box; }
+  #layers { width: min(100vw, 1100px, max(320px, (100vh - 215px) * 1.7778)); margin: 0 auto; box-sizing: border-box; padding: 0 12px 4px; font-size: 12.5px; line-height: 1.55; color: #a39d8a; }
+  #layers summary { cursor: pointer; color: #d6cfba; padding: 8px 0; }
+  #layers label { display: block; padding: 3px 0; cursor: pointer; }
+  #layers b { color: #d6cfba; font-weight: 600; }
+  #layers input { accent-color: #d9553a; margin-right: 6px; }
+  #status { position: absolute; left: 0; right: 0; bottom: 64px; display: flex; gap: 10px 22px; justify-content: center; flex-wrap: wrap; font: 600 14px 'IBM Plex Mono', monospace; letter-spacing: 0.08em; pointer-events: auto; padding: 0 12px; }
+  #status button { font-size: 12px; padding: 6px 10px; }
+  #net { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); color: #d9553a; font: 600 13px 'IBM Plex Mono', monospace; z-index: 50; text-shadow: 0 1px 3px #000; }
+  .seats { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 18px; }
+  .seat { border: 2px solid; padding: 8px 14px; font: 600 14px 'IBM Plex Mono', monospace; letter-spacing: 0.1em; background: transparent; }
+  .join { display: inline-flex; gap: 22px; align-items: center; text-align: left; }
+  .qr { width: 220px; height: 220px; }
+  .code { font: 34px 'Special Elite', serif; color: #d9553a; letter-spacing: 0.2em; }
+  .endtext { color: #d6cfba; }
+  .small { font-size: 12px; padding: 6px 10px; margin-top: 10px; }
+  #bar { display: none !important; }
+</style>
+</head>
+<body>
+<div id="net" role="status"></div>
+<div id="wrap">
+  <canvas id="c" width="1080" height="810" aria-label="Top-down view of the house"></canvas>
+  <div id="hud" class="sh">
+    <div><h1>HOLLOW HOUSE</h1><span id="round">ROUND 1</span></div>
+    <div style="text-align: right"><div id="keys">KEYS <b>0</b> / 3</div><div id="noise" aria-label="Noise meter"></div></div>
+  </div>
+  <div id="event" class="sh"></div>
+  <div id="whisper" class="sh" role="status"></div>
+  <div id="status" class="sh"></div>
+  <div id="cover">
+    <h2 id="ctitle">HOLLOW HOUSE</h2>
+    <p id="ctext">Find three keys and bring everyone back to the front door. Each survivor chooses in secret, then the house answers. Turn the sound on.</p>
+    <button id="go">START</button>
+    <p id="tip"></p>
+  </div>
+</div>
+<div id="bar">
+  <div id="who"></div>
+  <button id="bAim" class="ghost">AIM TORCH</button>
+  <button id="bTorch" class="ghost">TORCH ON</button>
+  <button id="bThrow" class="ghost">THROW</button>
+  <button id="bHide" class="ghost">HIDE</button>
+  <button id="bBack" class="ghost">BACK</button>
+  <button id="bLock">LOCK IN</button>
+  <button id="bMute" class="ghost" style="margin-left: auto">SOUND ON</button>
+</div>
+<div id="legend">
+  <span><i style="border-radius: 50%; border: 2px solid #f0d27a"></i>KEY</span>
+  <span><i style="border-radius: 3px 3px 2px 2px; background: #7fbf74; width: 7px"></i>BOTTLE</span>
+  <span><i style="border: 2px solid #4fb3bd; border-style: dashed"></i>HIDING PLACE</span>
+  <span><i style="border-radius: 50%; border: 2px solid #c77fb0"></i>FALLEN FRIEND, STAND BESIDE TO REVIVE</span>
+</div>
+<details id="layers" class="fold">
+  <summary>Sound layers (switch each one off to hear what it is)</summary>
+  <label><input type="checkbox" data-l="box" checked> <b>Music box</b>: the broken lullaby that plays, slows down and stops</label>
+  <label><input type="checkbox" data-l="chords" checked> <b>Held chord</b>: the low organ-like chord under the music box that slowly slides</label>
+  <label><input type="checkbox" data-l="drone" checked> <b>Deep hum</b>: the very low rumble that never stops</label>
+  <label><input type="checkbox" data-l="pad" checked> <b>Dark swell</b>: the low buzzing tone that slowly opens and closes</label>
+  <label><input type="checkbox" data-l="house" checked> <b>House noises</b>: random groaning boards, distant knocks and pipes</label>
+  <label><input type="checkbox" data-l="tense" checked> <b>Tension tone</b>: the thin high whine when a creature is close</label>
+  <label><input type="checkbox" data-l="breath" checked> <b>Breathing</b>: the Listener breathing: sniffing when far, a wet rasp nearer, a huff as it moves, a croak when it takes someone, the quietest breath when it is right beside you</label>
+  <label><input type="checkbox" data-l="heart" checked> <b>Heartbeat</b>: starts when a creature is within about five squares</label>
+</details>
+<details id="help">
+  <summary>How a round works</summary>
+  <p><b>1. Move.</b> Tap a marked square. Small pale marks are silent. Amber marks are further and loud.</p>
+  <p><b>2. Act.</b> Aim your torch, switch it off, throw a bottle up to four squares, or hide if you stand beside a hiding place. Then lock in and pass the phone.</p>
+  <p><b>3. Reveal.</b> Everyone acts at once, then the creatures move. You only ever see a creature inside a torch beam.</p>
+  <p><b>The Listener</b> is blind. It crawls to the loudest sound of the round, three squares at a time. If nothing made noise it only takes someone standing right beside it.</p>
+  <p><b>The Stalker</b> walks one square toward the nearest survivor, two when the house is loud, but not in a round that starts with a torch pointed at it.</p>
+  <p><b>Win</b> by holding all three keys with every living survivor in the foyer by the front door. Walk over keys and bottles to pick them up. They only show where a torch is pointing, and so do hiding places.</p>
+  <p><b>Skills.</b> Dad always knows where the Listener is. Mia moves two squares in silence. Leo moves up to four squares. Mom revives from three squares away.</p>
+  <p><b>Caught</b> survivors become ghosts. A ghost still takes a turn and cannot be hurt. It can see creatures near it, so it scouts for the others, and its KNOCK pulls the Listener toward the ghost and away from the living. End your move beside the body to bring them back.</p>
+</details>
+<script src="map.js"></script>
+<script src="audio.js"></script>
+<script>window.ROLE = "tv";</script>
+<script src="net.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

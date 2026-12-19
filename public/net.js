@@ -1,0 +1,313 @@
+// Hollow House networking. Loaded before game.js on the TV page (ROLE = 'tv') and the phone page (ROLE = 'phone').
+// The TV owns the game: it keeps the state, plays the reveal, and sends each phone what it needs.
+// A phone only plans its own survivor in secret and sends the plan back.
+window.NET = (() => {
+  const role = window.ROLE;
+  const $ = id => document.getElementById(id);
+  let ws = null, retry = 0, code = null, players = [];
+  const NAMES = ['Dad', 'Mia', 'Leo', 'Mom'];
+  // the preview keeps who you are per tab, so a TV tab and phone tabs on one computer don't mix
+  const store = window.HH_TRANSPORT === 'room' ? sessionStorage : localStorage;
+  const myId = store.hhId || (store.hhId = Math.random().toString(36).slice(2) + Date.now().toString(36));
+
+  // Two ways to connect. 'ws': the game's own server (a Cloudflare Worker with one Durable Object per game code).
+  // 'room': no server at all, for the preview inside Claude. The TV page itself plays the server's part over the
+  // page's live room, and everything is re-sent every couple of seconds because room messages can drop.
+  const MODE = window.HH_TRANSPORT || 'ws';
+  let connect, raw;
+  if (MODE === 'ws') {
+    // one socket per game code: the code picks which game on the server you talk to
+    let at = null, hello = () => {};
+    const open = (c, first) => {
+      if (ws) { ws.onclose = null; try { ws.close(); } catch (e) {} }
+      at = c;
+      const s = ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?code=' + encodeURIComponent(c));
+      s.onopen = () => { retry = 0; net.online(true); (first || hello)(); };
+      s.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } net.on(m); };
+      s.onclose = () => { if (ws !== s) return; net.online(false); setTimeout(() => { if (ws === s) open(c); }, Math.min(5000, 400 * 2 ** retry++)); };
+    };
+    const send = m => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
+    connect = onOpen => {
+      hello = onOpen;
+      if (role === 'tv') {
+        // a TV that reloads keeps its code; a new one asks the server for a free code first
+        const go = c => open(c);
+        if (sessionStorage.hhRoom) go(sessionStorage.hhRoom);
+        else fetch('/api/new', { method: 'POST' }).then(r => r.json()).then(d => { sessionStorage.hhRoom = d.code; go(d.code); })
+          .catch(() => { net.online(false); setTimeout(() => connect(onOpen), 2000); });
+      } else { net.online(true); if (code && code.length === 4) open(code); }
+    };
+    raw = m => {
+      if ((m.t === 'peek' || m.t === 'join') && m.code !== at) return open(m.code, () => send(m));
+      send(m);
+    };
+  } else {
+    let lobby = null, rm = null, rmName = '';
+    const deliver = m => setTimeout(() => net.on(m), 0);
+    const getLobby = async () => { if (!lobby) lobby = await window.claude.use('room'); return lobby; };
+    const enter = async c => {
+      const want = 'hh-' + String(c).toLowerCase();
+      if (rm && rmName === want) return rm;
+      const L = await getLobby(); if (!L) { deliver({ t: 'error', text: 'Live play is not available in this view.' }); return null; }
+      if (rm) { try { await rm.leave(); } catch (e) {} }
+      rm = await L.join(want); rmName = want;
+      rm.onConnection(up => net.online(up));
+      return rm;
+    };
+    if (role === 'tv') {
+      // the TV is the hub: it keeps who is who and answers joins
+      const seats = {}; let lastAll = null; const lastTo = {};
+      const taken = () => Object.keys(seats);
+      const down = (d) => rm && rm.emit('down', d).catch(() => {});
+      connect = async onOpen => {
+        const A = 'BCDFGHJKLMNPQRSTVWXZ';
+        let c = sessionStorage.hhRoom; if (!c) { c = ''; for (let i = 0; i < 4; i++) c += A[Math.random() * A.length | 0]; }
+        let r = null; try { r = await enter(c); } catch (e) {}
+        if (!r) { $('ctext').textContent = 'This view could not connect the phones. Open the page from its Claude link while signed in, then reload.'; $('go').style.display = 'none'; return; }
+        r.on('up', msg => {
+          const d = msg.data || {}; if (typeof d.id !== 'string') return;
+          if (d.k === 'peek') return down({ toId: d.id, msg: { t: 'names', code: c, taken: taken(), host: true } });
+          if (d.k === 'join') {
+            if (!NAMES.includes(d.name)) return;
+            const p = seats[d.name];
+            if (p && p.id !== d.id && r.peers().some(q => q.peer === p.peer)) return down({ toId: d.id, msg: { t: 'error', text: d.name + ' is already taken. Pick someone else.' } });
+            for (const n of taken()) if (seats[n].id === d.id && n !== d.name) { delete seats[n]; deliver({ t: 'left', name: n, players: taken() }); }
+            const fresh = !p || p.id !== d.id || p.peer !== msg.peer;
+            seats[d.name] = { id: d.id, peer: msg.peer };
+            down({ toId: d.id, msg: { t: 'welcome', name: d.name, code: c, host: true } });
+            if (lastAll) down({ toId: d.id, msg: lastAll });
+            if (lastTo[d.name]) down({ toId: d.id, msg: lastTo[d.name] });
+            if (fresh) deliver({ t: 'joined', name: d.name, players: taken() });
+            return;
+          }
+          if (d.k === 'plan') { const n = taken().find(q => seats[q].id === d.id); if (n) deliver({ t: 'from', name: n, msg: d.msg }); }
+        });
+        r.onPeers(ch => { for (const q of ch.left) for (const n of taken()) if (seats[n].peer === q.peer) { delete seats[n]; deliver({ t: 'left', name: n, players: taken() }); } });
+        deliver({ t: 'room', code: c, players: taken() }); net.online(r.connected());
+        const L = await getLobby(), open = () => { const g = typeof G === 'undefined' ? null : G; L.emit('open', { code: c, seats: taken(), playing: !!g && g.phase !== 'title' && g.phase !== 'end' }).catch(() => {}); };
+        open(); setInterval(open, 2500);
+        // heartbeat: who is seated, who is locked in, and the latest state for anyone who missed it
+        setInterval(() => {
+          const g = typeof G === 'undefined' ? null : G; down({ to: '*', msg: { t: 'beat', taken: taken(), round: g ? g.round : 0, phase: g ? g.phase : '', locked: g && g.surv ? g.surv.filter(q => q.locked).map(q => q.name) : [] } });
+          if (lastAll) down({ to: '*', msg: lastAll });
+        }, 2000);
+      };
+      raw = m => {
+        if (m.t !== 'send') return;
+        if (m.to === '*') { lastAll = m.msg; for (const k in lastTo) delete lastTo[k]; } else lastTo[m.to] = m.msg;
+        if (m.to === '*') down({ to: '*', msg: m.msg }); else if (seats[m.to]) down({ toId: seats[m.to].id, msg: m.msg });
+      };
+    } else {
+      let lastPeekAt = 0, heard = 0;
+      const up = d => rm && rm.emit('up', Object.assign({ id: myId }, d)).catch(() => {});
+      const listen = r => {
+        if (r._hh) return; r._hh = true;
+        r.on('down', msg => {
+          const d = msg.data || {}; if (d.toId && d.toId !== myId) return; heard = Date.now();
+          if (d.msg) net.on(d.msg);
+        });
+      };
+      connect = onOpen => { getLobby().then(L => {
+        net.online(!!L);
+        if (L) L.on('open', msg => { const d = msg.data || {}; if (typeof d.code === 'string' && /^[A-Z]{4}$/.test(d.code)) net.on({ t: 'found', code: d.code }); });
+        onOpen();
+      }); };
+      raw = async m => {
+        if (m.t === 'peek' || m.t === 'join') {
+          const r = await enter(m.code); if (!r) return; listen(r);
+          if (m.t === 'peek') { lastPeekAt = Date.now(); up({ k: 'peek' }); setTimeout(() => { if (heard < lastPeekAt) net.on({ t: 'nogame' }); }, 6000); }
+          else up({ k: 'join', name: m.name });
+        } else if (m.t === 'up') up({ k: 'plan', msg: m.msg });
+      };
+    }
+  }
+  // the parts of the game state a phone needs; animation leftovers stay behind
+  const r2 = v => Math.round(v * 100) / 100;
+  const pack = () => ({ r: G.round, n: G.noise, k: G.keys, e: G.event,
+    s: G.surv.map(q => [q.name, q.i, q.j, r2(q.ang), q.torch ? 1 : 0, q.alive ? 1 : 0, q.hidden ? 1 : 0, q.bottles, q.ghost ? 1 : 0, q.body]),
+    it: G.items.map(q => [q.t, q.i, q.j]), l: [G.lis.i, G.lis.j, r2(G.lis.rot)], st: [G.sta.i, G.sta.j, r2(G.sta.rot)] });
+  const unpack = d => {
+    newGame(d.s.map(q => q[0]));
+    G.round = d.r; G.noise = d.n; G.keys = d.k; G.event = d.e;
+    d.s.forEach(([name, i, j, ang, torch, alive, hidden, bottles, ghost, body]) => {
+      const q = G.surv.find(z => z.name === name); Object.assign(q, { i, j, x: px(i), y: py(j), ang, torch: !!torch, alive: !!alive, hidden: !!hidden, bottles, ghost: !!ghost, body });
+    });
+    G.items = d.it.map(([t, i, j]) => ({ t, i, j }));
+    Object.assign(G.lis, { i: d.l[0], j: d.l[1], x: px(d.l[0]), y: py(d.l[1]), rot: d.l[2] });
+    Object.assign(G.sta, { i: d.st[0], j: d.st[1], x: px(d.st[0]), y: py(d.st[1]), rot: d.st[2] });
+    $('event').innerHTML = G.event ? '<b>THIS ROUND</b> ' + G.event.text : '';
+    hud();
+  };
+  const snapshot = () => JSON.parse(JSON.stringify(G, (k, v) => (k === 'rings' || k === 'fx' ? [] : v)));
+  const cover = (title, text, btn, color) => {
+    $('cover').style.display = 'flex'; $('ctitle').textContent = title; $('ctitle').style.color = color || '#d6cfba';
+    $('ctext').innerHTML = text; $('go').style.display = btn ? '' : 'none'; if (btn) $('go').textContent = btn; document.body.classList.add('idle');
+  };
+
+  const net = { role, online() {}, on() {} };
+
+  // ================================================================ TV
+  if (role === 'tv') {
+    let joinUrl = '';
+    const lobby = () => {
+      if (G && G.phase !== 'title' && G.phase !== 'end') return;
+      const list = ['Dad', 'Mia', 'Leo', 'Mom'].map(n => {
+        const p = PEOPLE.find(q => q[0] === n), on = players.includes(n);
+        return `<span class="seat" style="color:${on ? p[1] : '#4a4740'};border-color:${on ? p[1] : '#2a2824'}">${n.toUpperCase()}${on ? '' : ' · empty'}</span>`;
+      }).join('');
+      const qr = joinUrl ? `<img class="qr" alt="" src="/qr?text=${encodeURIComponent(joinUrl)}">` : '';
+      const how = MODE === 'room' ? `<span class="join"><img class="qr" alt="QR code that opens this page" src="join-qr.svg"><span>Scan with your phone to join.<br>Or open this page and tap <b>JOIN A GAME</b>.<br>Code <b class="code">${code || '····'}</b></span></span>`
+        : `<span class="join">${qr}<span>Scan with your phone, or open<br><b>${joinUrl ? joinUrl.replace(/^https?:\/\//, '').replace(/\?.*/, '') : '…'}</b><br>and enter the code <b class="code">${code || '····'}</b></span></span>`;
+      $('ctext').innerHTML = (G && G.phase === 'end' ? `<span class="endtext">${net.endText || ''}</span><br><br>` : 'Find three keys and bring everyone back to the front door. Everyone plans in secret on their phone, then the house answers.<br><br>') +
+        how + `<span class="seats">${list}</span>`;
+      $('go').style.display = players.length ? '' : 'none';
+      $('go').textContent = G && G.phase === 'end' ? 'PLAY AGAIN' : 'START WITH ' + players.length + (players.length === 1 ? ' PLAYER' : ' PLAYERS');
+    };
+    net.lobby = lobby;
+    net.on = m => {
+      if (m.t === 'room') { code = m.code; sessionStorage.hhRoom = code; players = m.players; if (MODE === 'ws') joinUrl = location.origin + '/play?room=' + code; lobby(); sendState(); }
+      else if (m.t === 'joined' || m.t === 'left') {
+        players = m.players; lobby(); status();
+        if (m.t === 'joined' && G && G.phase === 'waiting') sendTo(m.name);
+      } else if (m.t === 'from') onPlan(m.name, m.msg);
+      else if (m.t === 'replaced') cover('THIS TV WAS REPLACED', 'The game was opened on another screen.', null);
+    };
+    net.online = up => { $('net').textContent = up ? '' : 'Reconnecting…'; };
+    net.init = () => {
+      $('ctitle').textContent = 'HOLLOW HOUSE'; $('tip').textContent = '';
+      if (MODE === 'room') { $('ctext').textContent = 'Opening a room for the phones…'; $('go').style.display = 'none'; }
+      // a TV that reloads mid-game picks up at the start of the same round
+      try { const g = sessionStorage.hhGame && JSON.parse(sessionStorage.hhGame); if (g && g.phase === 'waiting') { G = g; G.rings = []; G.fx = []; hud(); rollEvent(); setTimeout(() => net.tvTurn(), 300); } } catch (e) {}
+      // like a party game: a start page first, and the room with its QR opens when someone presses START GAME
+      if (MODE === 'ws' && !sessionStorage.hhRoom) {
+        $('ctext').innerHTML = 'A co-op horror game for the whole family. The TV shows the house. Everyone plays on their own phone.<br><br>Turn the sound on.';
+        $('go').style.display = ''; $('go').textContent = 'START GAME';
+      } else started();
+    };
+    let opened = false;
+    const started = () => { if (opened) return; opened = true; connect(() => raw({ t: 'host', code: sessionStorage.hhRoom })); };
+    net.go = () => {
+      if (!opened) { started(); $('go').style.display = 'none'; $('ctext').textContent = 'Opening the game…'; return true; }
+      if (G.phase === 'title' || G.phase === 'end') {
+        if (!players.length) return true;
+        newGame(players.slice()); net.tvTurn();
+      }
+      return true;
+    };
+    const sendTo = name => raw({ t: 'send', to: name, msg: { t: 'plan', state: pack(), round: G.round } });
+    const sendState = () => { if (G && G.phase === 'waiting') raw({ t: 'send', to: '*', msg: { t: 'plan', state: pack(), round: G.round } }); };
+    const status = () => {
+      if (!G || G.phase !== 'waiting') { $('status').innerHTML = ''; return; }
+      const rows = G.surv.map(s => {
+        const off = !players.includes(s.name), done = s.locked;
+        return `<span style="color:${done ? s.color : '#6d685c'}">${s.name.toUpperCase()} ${done ? 'IS READY' : off ? 'HAS NO PHONE' : 'IS CHOOSING'}${s.ghost ? ' (ghost)' : ''}</span>`;
+      }).join('');
+      const missing = G.surv.filter(s => !s.locked).length;
+      $('status').innerHTML = rows + (missing && missing < G.surv.length ? '<button id="skip" class="ghost">SKIP THE REST</button>' : '');
+      const sk = $('skip'); if (sk) sk.onclick = () => { for (const s of G.surv) if (!s.locked) stay(s); check(); };
+    };
+    const stay = s => { s.plan = { i: s.i, j: s.j, path: [[s.i, s.j]], ang: s.ang, torch: s.torch && !s.ghost, throwAt: null, hide: s.hidden, picked: true, knock: false }; s.locked = true; };
+    const check = () => { status(); if (G.surv.every(s => s.locked)) { $('status').innerHTML = ''; reveal(); } };
+    // a new planning turn: everyone chooses at once on their own phone
+    net.tvTurn = () => {
+      G.phase = 'waiting'; G.cur = 0; $('cover').style.display = 'none';
+      camTo = { x: 640, y: 360, z: 1 }; MIA.x = 640; MIA.y = 360; PANW = 520;
+      for (const s of G.surv) { s.locked = false; s.plan = null; }
+      try { sessionStorage.hhGame = JSON.stringify(snapshot()); } catch (e) {}
+      say(G.round === 1 ? 'Everyone, look at your phone.' : 'Round ' + G.round + '. Choose on your phones.', 99);
+      buttons(); status(); sendState();
+    };
+    function onPlan(name, msg) {
+      if (!G || G.phase !== 'waiting' || msg.t !== 'plan' || msg.round !== G.round) return;
+      const s = G.surv.find(q => q.name === name); if (!s || s.locked) return;
+      const p = msg.plan, ok = p && Array.isArray(p.path) && p.path.length >= 1 && p.path.length <= 5;
+      if (!ok) return stay(s), check();
+      s.plan = { i: p.i | 0, j: p.j | 0, path: p.path.map(q => [q[0] | 0, q[1] | 0]), ang: +p.ang || 0, torch: !!p.torch, throwAt: p.throwAt ? [p.throwAt[0] | 0, p.throwAt[1] | 0] : null, hide: !!p.hide, picked: true, knock: !!p.knock };
+      s.locked = true; tone('sine', 660, 660, 0.25, 0.08); check();
+    }
+    net.onReveal = () => raw({ t: 'send', to: '*', msg: { t: 'reveal', round: G.round } });
+    net.onFinish = (title, text) => {
+      net.endText = text; sessionStorage.removeItem('hhGame'); raw({ t: 'send', to: '*', msg: { t: 'end', title, text } });
+      setTimeout(lobby, 0);
+    };
+  }
+
+  // ================================================================ phone
+  if (role === 'phone') {
+    let planRound = 0, name = store.hhName || null, lockedRound = +(sessionStorage.hhLocked || 0), lastPlan = null;
+    code = (new URLSearchParams(location.search).get('room') || store.hhCode || '').toUpperCase();
+    const pick = taken => {
+      cover('JOIN THE GAME', `<input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="CODE" value="${code}"><span class="seats">` +
+        PEOPLE.map(([n, c]) => `<button class="seat pick" data-n="${n}" style="color:${c};border-color:${c}" ${taken && taken.includes(n) && n !== name ? 'disabled' : ''}>${n.toUpperCase()}</button>`).join('') +
+        '</span><span class="skill" id="skillText">Pick who you play. Each survivor has one skill.</span>', null);
+      for (const b of document.querySelectorAll('.pick')) {
+        b.onmouseenter = b.onfocus = () => { $('skillText').textContent = SKILL[b.dataset.n][0] + ': ' + SKILL[b.dataset.n][1]; };
+        b.onclick = () => {
+          audioInit(); if (AC && AC.state === 'suspended') AC.resume().catch(() => {});
+          code = $('code').value.trim().toUpperCase(); if (code.length !== 4) { $('skillText').textContent = 'Type the 4-letter code from the TV.'; return; }
+          name = b.dataset.n; store.hhName = name; store.hhCode = code; raw({ t: 'join', code, name, id: myId });
+        };
+      }
+      const ci = $('code'); ci.oninput = () => { ci.value = ci.value.toUpperCase(); if (ci.value.length === 4) raw({ t: 'peek', code: ci.value }); };
+    };
+    net.init = () => {
+      for (const k in LAYER) LAYER[k] = k === 'heart'; // the TV plays the house; a phone keeps only your own heartbeat
+      $('tip').textContent = '';
+      pick([]);
+      connect(() => { if (name && code) raw({ t: 'join', code, name, id: myId }); else if (code.length === 4) raw({ t: 'peek', code }); });
+    };
+    net.online = up => { $('net').textContent = up ? '' : 'Reconnecting…'; };
+    const me = () => G && G.surv.findIndex(s => s.name === name);
+    net.on = m => {
+      if (m.t === 'names') { code = m.code; if (!$('code') || G.phase === 'title') pick(m.taken); }
+      else if (m.t === 'error') { if (G.phase !== 'title') pick([]); $('skillText').textContent = m.text; name = null; store.removeItem('hhName'); }
+      else if (m.t === 'welcome') {
+        store.hhName = name; store.hhCode = code; $('who').innerHTML = '';
+        const p = PEOPLE.find(q => q[0] === name);
+        if (G.phase === 'title' || G.phase === 'end') cover('YOU ARE ' + name.toUpperCase(), SKILL[name][0] + '. ' + SKILL[name][1] + '<br><br>Waiting for the TV to start.<br><button id="change" class="ghost small">CHANGE SURVIVOR</button>', null, p[1]);
+        const ch = $('change'); if (ch) ch.onclick = () => { store.removeItem('hhName'); location.reload(); };
+      } else if (m.t === 'beat') {
+        if (name && lockedRound === m.round && !m.locked.includes(name) && lastPlan && m.phase === 'waiting') raw({ t: 'up', msg: { t: 'plan', round: m.round, plan: lastPlan } });
+        if (name && code && !m.taken.includes(name)) raw({ t: 'join', code, name, id: myId });
+      } else if (m.t === 'found') {
+        // a game is open on a TV right now: fill in its code so scanning the QR is all it takes
+        const ci = $('code'); if (!name && G.phase === 'title' && ci && ci.value.length !== 4) { ci.value = m.code; code = m.code; raw({ t: 'peek', code: m.code }); }
+      } else if (m.t === 'nogame') {
+        if (G.phase === 'title' && !name) { const st = $('skillText'); if (st) st.textContent = 'No game with that code yet. Check the TV.'; }
+      } else if (m.t === 'plan') {
+        if (planRound === m.round && ['cover', 'plan', 'locked'].includes(G.phase)) return;
+        planRound = m.round;
+        unpack(m.state); G.rings = []; G.fx = [];
+        const k = me();
+        if (k < 0) { G.phase = 'watch'; cover('GAME IN PROGRESS', 'You will join the next game. Watch the TV.', null); return; }
+        G.cur = k;
+        if (lockedRound === m.round) { G.phase = 'locked'; lockedCover(); return; }
+        cover('ROUND ' + m.round, (G.surv[k].ghost ? 'You are a ghost. You can see creatures near you, so scout for the others. KNOCK pulls the Listener toward you.' : SKILL[name][0] + '. ' + SKILL[name][1]) + '<br><br>Hide your screen from the others.', 'I AM READY', G.surv[k].color);
+        $('tip').textContent = tip(); G.phase = 'cover'; hud();
+        if (navigator.vibrate) try { navigator.vibrate(60); } catch (e) {}
+      } else if (m.t === 'reveal') {
+        if (G) G.phase = 'locked'; cover('WATCH THE TV', 'Everyone has chosen. See what the house does.', null);
+      } else if (m.t === 'end') {
+        G.phase = 'end'; planRound = 0; lockedRound = 0; sessionStorage.hhLocked = 0; cover(m.title, m.text + '<br><br>Waiting for the TV to start again.', null);
+      } else if (m.t === 'hostgone') {
+        $('net').textContent = 'The TV disconnected. Waiting for it to come back…';
+      } else if (m.t === 'replaced') {
+        cover('OPENED ELSEWHERE', 'You joined as ' + (name || '').toUpperCase() + ' on another phone.', null);
+      } else if (m.t === 'kicked') {
+        name = null; store.removeItem('hhName'); pick([]);
+      }
+    };
+    const lockedCover = () => {
+      const s = G.surv[G.cur];
+      cover('LOCKED IN', 'You chose your move. Wait for the others, then watch the TV.', null, s.color);
+    };
+    net.go = () => { if (G.phase === 'cover') { document.body.classList.remove('idle'); beginPlan(); return true; } return true; };
+    net.sendPlan = () => {
+      const s = G.surv[G.cur], p = s.plan;
+      lastPlan = { i: p.i, j: p.j, path: p.path, ang: p.ang, torch: p.torch, throwAt: p.throwAt, hide: p.hide, knock: p.knock };
+      raw({ t: 'up', msg: { t: 'plan', round: G.round, plan: lastPlan } });
+      lockedRound = G.round; sessionStorage.hhLocked = G.round; G.phase = 'locked'; say('', 0.1); buttons(); lockedCover();
+    };
+  }
+  return net;
+})();
