@@ -214,7 +214,10 @@ window.PUI = (() => {
     m.strokeStyle = '#ffffff'; m.lineWidth = 2; m.strokeRect((cam.x - vw / 2) * k, (cam.y - vh / 2) * k, vw * k, vh * k);
     m.fillStyle = s.color; m.beginPath(); m.arc(s.x * k, s.y * k, 5, 0, 7); m.fill(); m.strokeStyle = '#000'; m.lineWidth = 1.5; m.stroke();
   }
-  setInterval(drawMini, 200);
+  // the panel, the room name and the small map only show while you are choosing (not on the join screen, a cover or the reveal)
+  const sync = () => { const on = !!G && G.phase === 'plan'; for (const e of [box, here, mini]) if ((e.style.display === 'none') === on) e.style.display = on ? '' : 'none'; };
+  for (const e of [box, here, mini]) e.style.display = 'none';
+  setInterval(() => { sync(); drawMini(); }, 200);
 
   return { begin, render, marks, sentence, ready };
 })();
