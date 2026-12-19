@@ -73,7 +73,7 @@ function newGame(names) {
   G = {
     round: 1, phase: 'cover', cur: 0, mode: 'move', noise: 0, keys: 0, event: null, busy: false,
     surv: use.map(([name, color, n]) => ({ name, color, i: starts[n][0], j: starts[n][1], x: px(starts[n][0]), y: py(starts[n][1]), ang: -Math.PI / 2, torch: true, alive: true, hidden: false, bottles: name === 'Mia' ? 1 : 0, plan: null, ghost: false, body: null, flick: Math.random() * 9 })),
-    items: [{ t: 'key', i: 23, j: 1 }, { t: 'key', i: 25, j: 11 }, { t: 'key', i: 5, j: 5 }, { t: 'bottle', i: 12, j: 4 }, { t: 'bottle', i: 3, j: 10 }, { t: 'bottle', i: 20, j: 8 }, { t: 'bottle', i: 17, j: 11 }],
+    items: [{ t: 'key', i: 18, j: 4 }, { t: 'key', i: 22, j: 8 }, { t: 'key', i: 5, j: 5 }, { t: 'bottle', i: 12, j: 4 }, { t: 'bottle', i: 3, j: 10 }, { t: 'bottle', i: 20, j: 8 }, { t: 'bottle', i: 17, j: 11 }],
     lis: { i: 25, j: 5, x: px(25), y: py(5), rot: Math.PI, heard: null, show: 0 },
     sta: { i: 2, j: 2, x: px(2), y: py(2), rot: 0, show: 0, frozen: false },
     rings: [], fx: [], flash: 0,
@@ -87,7 +87,7 @@ function rollEvent() {
 }
 function hud() {
   $('round').textContent = 'ROUND ' + G.round;
-  $('keys').innerHTML = 'KEYS <b>' + G.keys + '</b> / 3';
+  $('keys').innerHTML = 'KEYS <b>' + Math.min(G.keys, 2) + '</b> / 2';
   let h = ''; for (let n = 0; n < 12; n++) h += `<i style="height:${5 + n * 1.5}px;opacity:${n < G.noise ? 1 : 0.22};background:${n >= 6 ? '#d9553a' : '#d6cfba'}"></i>`;
   $('noise').innerHTML = h;
 }
@@ -306,8 +306,8 @@ async function reveal() {
   await sleep(700);
   const left = alive();
   if (!left.length) return finish('NO ONE GOT OUT', 'The house keeps you all. You lasted ' + G.round + ' rounds.');
-  if (G.keys >= 3 && left.every(inExit)) return finish(left.length === G.surv.length ? 'EVERYONE GOT OUT' : left.length + ' OF ' + G.surv.length + ' GOT OUT', 'The door gave way on round ' + G.round + '.');
-  if (G.keys >= 3) say('You have all three keys. Get everyone to the front door.', 4);
+  if (G.keys >= 2 && left.every(inExit)) return finish(left.length === G.surv.length ? 'EVERYONE GOT OUT' : left.length + ' OF ' + G.surv.length + ' GOT OUT', 'The door gave way on round ' + G.round + '.');
+  if (G.keys >= 2) say('You have both keys. Get everyone to the front door.', 4);
   G.noise = Math.max(0, G.noise - 1); G.round++; G.cur = 0; rollEvent(); hud();
   await sleep(1200); startTurn();
 }

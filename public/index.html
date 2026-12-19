@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script>try { if (sessionStorage.hhRoom) document.documentElement.classList.add('resuming'); } catch (e) {}</script>
 <title>Hollow House (TV)</title>
-<meta name="claude:search" content="A playable turn-based prototype of a co-op horror party game seen from above. Four survivors each choose a move in secret by passing the phone, then a reveal plays out in a dark house lit only by torch cones while a blind creature follows noise and another moves only when unlit. Find three keys and get everyone to the front door. Dark grainy look with synthesized sound.">
+<meta name="claude:search" content="A playable turn-based prototype of a co-op horror party game seen from above. Four survivors each choose a move in secret by passing the phone, then a reveal plays out in a dark house lit only by torch cones while a blind creature follows noise and another moves only when unlit. Find two of the three keys and get everyone to the front door. Dark grainy look with synthesized sound.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Special+Elite&family=IBM+Plex+Mono:wght@400;600&display=swap">
 <style>
   html, body { margin: 0; background: #050505; color: #d6cfba; min-height: 100%; }
@@ -94,14 +94,14 @@
   <canvas id="c" width="1600" height="900" aria-label="Top-down view of the house"></canvas>
   <div id="hud" class="sh">
     <div><h1>HOLLOW HOUSE</h1><span id="round">ROUND 1</span></div>
-    <div style="text-align: right"><div id="keys">KEYS <b>0</b> / 3</div><div id="noise" aria-label="Noise meter"></div></div>
+    <div style="text-align: right"><div id="keys">KEYS <b>0</b> / 2</div><div id="noise" aria-label="Noise meter"></div></div>
   </div>
   <div id="event" class="sh"></div>
   <div id="whisper" class="sh" role="status"></div>
   <div id="status" class="sh"></div>
   <div id="cover">
     <h2 id="ctitle">HOLLOW HOUSE</h2>
-    <p id="ctext">Find three keys and bring everyone back to the front door. Each survivor chooses in secret, then the house answers. Turn the sound on.</p>
+    <p id="ctext">Find two of the three keys and bring everyone back to the front door. Each survivor chooses in secret, then the house answers. Turn the sound on.</p>
     <button id="go">START</button>
     <p id="tip"></p>
   </div>
@@ -140,7 +140,7 @@
   <p><b>3. Reveal.</b> Everyone acts at once, then the creatures move. You only ever see a creature inside a torch beam.</p>
   <p><b>The Listener</b> is blind. It crawls to the loudest sound of the round, three squares at a time. If nothing made noise it only takes someone standing right beside it.</p>
   <p><b>The Stalker</b> walks one square toward the nearest survivor, two when the house is loud, but not in a round that starts with a torch pointed at it.</p>
-  <p><b>Win</b> by holding all three keys with every living survivor in the foyer by the front door. Walk over keys and bottles to pick them up. They only show where a torch is pointing, and so do hiding places.</p>
+  <p><b>Win</b> by holding two keys with every living survivor in the foyer by the front door. Walk over keys and bottles to pick them up. They only show where a torch is pointing, and so do hiding places.</p>
   <p><b>Skills.</b> Dad always knows where the Listener is. Mia moves two squares in silence. Leo moves up to four squares. Mom revives from three squares away.</p>
   <p><b>Caught</b> survivors become ghosts. A ghost still takes a turn and cannot be hurt. It can see creatures near it, so it scouts for the others, and its KNOCK pulls the Listener toward the ghost and away from the living. End your move beside the body to bring them back.</p>
 </details>

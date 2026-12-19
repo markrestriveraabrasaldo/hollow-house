@@ -179,7 +179,7 @@ window.NET = (() => {
       const qr = joinUrl ? `<img class="qr" alt="" src="/qr?text=${encodeURIComponent(joinUrl)}">` : '';
       const how = MODE === 'room' ? `<span class="join"><img class="qr" alt="QR code that opens this page" src="join-qr.svg"><span>Scan with your phone to join.<br>Or open this page and tap <b>JOIN A GAME</b>.<br>Code <b class="code">${code || '····'}</b></span></span>`
         : `<span class="join">${qr}<span>Scan with your phone, or open<br><b>${joinUrl ? joinUrl.replace(/^https?:\/\//, '').replace(/\?.*/, '') : '…'}</b><br>and enter the code <b class="code">${code || '····'}</b></span></span>`;
-      $('ctext').innerHTML = (G && G.phase === 'end' ? `<span class="endtext">${net.endText || ''}</span><br><br>` : 'Find three keys and bring everyone back to the front door. Everyone plans in secret on their phone, then the house answers.<br><br>') +
+      $('ctext').innerHTML = (G && G.phase === 'end' ? `<span class="endtext">${net.endText || ''}</span><br><br>` : 'Find two of the three keys and bring everyone back to the front door. Everyone plans in secret on their phone, then the house answers.<br><br>') +
         how + `<span class="seats">${list}</span>` +
         `<span class="starter">${h ? `<b style="color:${PEOPLE.find(q => q[0] === h)[1]}">${h.toUpperCase()}</b> ${G && G.phase === 'end' ? 'starts the next game' : 'starts the game'} on their phone when everyone has joined.` : 'The first player to join starts the game on their phone.'}</span>`;
       $('go').style.display = 'none'; // the game starts from the host's phone, not from the TV
