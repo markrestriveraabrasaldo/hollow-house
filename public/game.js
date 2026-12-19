@@ -213,7 +213,7 @@ function buttons() {
   }
 }
 function worldOf(e) { const r = cv.getBoundingClientRect(), sx = (e.clientX - r.left) / r.width * cv.width, sy = (e.clientY - r.top) / r.height * cv.height; return { x: (sx - cv.width / 2) / (cam.z * SCL) + cam.x, y: (sy - cv.height / 2) / (cam.z * SCL) + cam.y }; }
-const SCL = cv.width / 1280;
+let SCL = cv.width / 1280;
 function tap(e) {
   if (G.phase !== 'plan') return;
   const s = cur(), p = s.plan, w = worldOf(e), i = Math.round((w.x - OX) / T), j = Math.round((w.y - OY) / T);
@@ -379,6 +379,15 @@ function finish(title, text) {
 // ---------------------------------------------------------------- draw
 // the darkness is drawn small and stretched: the stretch gives the soft edge that a blur filter would, at a fraction of the cost
 const DS = 1 / 3, dark = document.createElement('canvas'); dark.width = Math.ceil(cv.width * DS); dark.height = Math.ceil(cv.height * DS); const dx = dark.getContext('2d');
+// the TV fills the whole screen, whatever its shape: the canvas takes the screen's proportions, and the house is
+// zoomed so it fills the screen, trimming only the dark yard around it (never showing past the edge of the picture)
+function fitTV() {
+  if (window.ROLE !== 'tv') return;
+  const aspect = Math.max(16 / 9, Math.min(1280 / 660, innerWidth / Math.max(1, innerHeight))); // wider than this would cut off rooms
+  const w = Math.round(900 * aspect); if (cv.width !== w) { cv.width = w; cv.height = 900; dark.width = Math.ceil(cv.width * DS); dark.height = Math.ceil(cv.height * DS); }
+  SCL = Math.max(Math.min(cv.width / 1150, cv.height / 660), cv.width / 1280, cv.height / 720);
+}
+fitTV(); addEventListener('resize', fitTV);
 const grain = document.createElement('canvas'); grain.width = grain.height = 256;
 { const g = grain.getContext('2d'), id = g.createImageData(256, 256); for (let i = 0; i < id.data.length; i += 4) { const v = Math.random() * 255; id.data[i] = id.data[i + 1] = id.data[i + 2] = v; id.data[i + 3] = 255; } g.putImageData(id, 0, 0); }
 function world(c, f = 1) { const k = cam.z * SCL * f; c.setTransform(k, 0, 0, k, cv.width * f / 2 - cam.x * k, cv.height * f / 2 - cam.y * k); }
