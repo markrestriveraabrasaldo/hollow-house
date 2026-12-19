@@ -154,8 +154,9 @@ window.NET = (() => {
     hud();
   };
   const snapshot = () => JSON.parse(JSON.stringify(G, (k, v) => (k === 'rings' || k === 'fx' ? [] : v)));
+  const back = () => document.documentElement.classList.remove('resuming');
   const cover = (title, text, btn, color) => {
-    $('cover').style.display = 'flex'; $('ctitle').textContent = title; $('ctitle').style.color = color || '#d6cfba';
+    back(); $('cover').style.display = 'flex'; $('ctitle').textContent = title; $('ctitle').style.color = color || '#d6cfba';
     $('ctext').innerHTML = text; $('go').style.display = btn ? '' : 'none'; if (btn) $('go').textContent = btn; document.body.classList.add('idle');
   };
 
@@ -186,7 +187,7 @@ window.NET = (() => {
     net.lobby = lobby;
     net.on = m => {
       if (m.t === 'room') {
-        code = m.code; sessionStorage.hhRoom = code; players = m.players; if (MODE === 'ws') joinUrl = location.origin + '/play?room=' + code;
+        back(); code = m.code; sessionStorage.hhRoom = code; players = m.players; if (MODE === 'ws') joinUrl = location.origin + '/play?room=' + code;
         // the server keeps the round in play and the moves already made: carry on from there
         if (m.turn && m.turn.state) {
           const same = G && G.round === m.turn.round && ['waiting', 'reveal'].includes(G.phase);
@@ -213,7 +214,7 @@ window.NET = (() => {
       if (MODE === 'room') try { const g = sessionStorage.hhGame && JSON.parse(sessionStorage.hhGame); if (g && g.phase === 'waiting') { G = g; G.rings = []; G.fx = []; hud(); rollEvent(); setTimeout(() => net.tvTurn(), 300); } } catch (e) {}
       // like a party game: a start page first, and the room with its QR opens when someone presses START GAME
       if (MODE === 'ws' && !sessionStorage.hhRoom) {
-        $('ctext').innerHTML = 'A co-op horror game for the whole family. The TV shows the house. Everyone plays on their own phone.<br><br>Turn the sound on.';
+        back(); $('ctext').innerHTML = 'A co-op horror game for the whole family. The TV shows the house. Everyone plays on their own phone.<br><br>Turn the sound on.';
         $('go').style.display = ''; $('go').textContent = 'START GAME';
       } else started();
     };
@@ -272,6 +273,7 @@ window.NET = (() => {
     let planRound = 0, name = store.hhName || null, lockedRound = +(sessionStorage.hhLocked || 0), lastPlan = null;
     code = (new URLSearchParams(location.search).get('room') || store.hhCode || '').toUpperCase();
     const pick = taken => {
+      back();
       cover('JOIN THE GAME', `<input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="CODE" value="${code}"><span class="seats">` +
         PEOPLE.map(([n, c]) => `<button class="seat pick" data-n="${n}" style="color:${c};border-color:${c}" ${taken && taken.includes(n) && n !== name ? 'disabled' : ''}>${n.toUpperCase()}</button>`).join('') +
         '</span><span class="skill" id="skillText">Pick who you play. Each survivor has one skill.</span>', null);
@@ -288,7 +290,8 @@ window.NET = (() => {
     net.init = () => {
       for (const k in LAYER) LAYER[k] = k === 'heart'; // the TV plays the house; a phone keeps only your own heartbeat
       $('tip').textContent = '';
-      pick([]);
+      // coming back with a survivor already chosen: say so, and only show the picker if the server says the seat or game is gone
+      if (name && code) cover('RECONNECTING…', 'Getting your game back.', null); else pick([]);
       connect(() => { if (name && code) raw({ t: 'join', code, name, id: myId }); else if (code.length === 4) raw({ t: 'peek', code }); });
     };
     net.online = up => { $('net').textContent = up ? '' : 'Reconnecting…'; };
@@ -323,13 +326,24 @@ window.NET = (() => {
         if (k < 0) { G.phase = 'watch'; cover('GAME IN PROGRESS', 'You will join the next game. Watch the TV.', null); return; }
         G.cur = k;
         if (lockedRound === m.round) { G.phase = 'locked'; lockedCover(); return; }
+        const ghostKey = 'hhGhost-' + code + '-' + name, firstGhost = G.surv[k].ghost && sessionStorage[ghostKey] !== '1';
+        if (m.round > 1 && !firstGhost) {
+          // every round after the first: straight into choosing, with a short ROUND banner and a buzz
+          G.phase = 'cover'; hud(); $('cover').style.display = 'none'; back();
+          if (navigator.vibrate) try { navigator.vibrate(60); } catch (e) {}
+          roundBanner(m.round); net.go();
+          const s = G.surv[k];
+          if (!s.ghost) say(SKILL[name][0] + ': ' + SKILL[name][1] + ' ' + $('whisper').textContent, 99);
+          return;
+        }
+        if (firstGhost) sessionStorage[ghostKey] = '1';
         cover('ROUND ' + m.round, (G.surv[k].ghost ? 'You are a ghost. You can see creatures near you, so scout for the others. KNOCK pulls the Listener toward you.' : SKILL[name][0] + '. ' + SKILL[name][1]) + '<br><br>Hide your screen from the others.', 'I AM READY', G.surv[k].color);
         $('tip').textContent = tip(); G.phase = 'cover'; hud();
         if (navigator.vibrate) try { navigator.vibrate(60); } catch (e) {}
       } else if (m.t === 'reveal') {
         if (G) G.phase = 'locked'; cover('WATCH THE TV', 'Everyone has chosen. See what the house does.', null);
       } else if (m.t === 'end') {
-        G.phase = 'end'; planRound = 0; lockedRound = 0; sessionStorage.hhLocked = 0; lastEnd = m; waitCover();
+        G.phase = 'end'; planRound = 0; lockedRound = 0; sessionStorage.hhLocked = 0; sessionStorage.removeItem('hhGhost-' + code + '-' + name); lastEnd = m; waitCover();
       } else if (m.t === 'hostgone') {
         $('net').textContent = 'The TV disconnected. Waiting for it to come back…';
       } else if (m.t === 'replaced') {
@@ -337,6 +351,12 @@ window.NET = (() => {
       } else if (m.t === 'kicked') {
         name = null; store.removeItem('hhName'); pick([]);
       }
+    };
+    // a small ROUND N at the top for two seconds, so a new round is noticed without a button to press
+    const roundBanner = n => {
+      let b = $('roundBanner');
+      if (!b) { b = document.createElement('div'); b.id = 'roundBanner'; b.setAttribute('role', 'status'); b.style.cssText = 'position:fixed;top:54px;left:50%;transform:translateX(-50%);z-index:60;padding:6px 18px;background:rgba(0,0,0,0.85);border-bottom:2px solid #d9553a;color:#d6cfba;font:400 20px "Special Elite",monospace;letter-spacing:4px;pointer-events:none;transition:opacity 0.5s;'; document.body.appendChild(b); }
+      b.textContent = 'ROUND ' + n; b.style.opacity = '1'; clearTimeout(b._t); b._t = setTimeout(() => { b.style.opacity = '0'; }, 2000);
     };
     const lockedCover = () => {
       const s = G.surv[G.cur];

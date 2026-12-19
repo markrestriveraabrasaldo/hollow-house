@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script>try { if (sessionStorage.hhRoom) document.documentElement.classList.add('resuming'); } catch (e) {}</script>
 <title>Hollow House (TV)</title>
 <meta name="claude:search" content="A playable turn-based prototype of a co-op horror party game seen from above. Four survivors each choose a move in secret by passing the phone, then a reveal plays out in a dark house lit only by torch cones while a blind creature follows noise and another moves only when unlit. Find three keys and get everyone to the front door. Dark grainy look with synthesized sound.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Special+Elite&family=IBM+Plex+Mono:wght@400;600&display=swap">
@@ -80,6 +81,10 @@
   .seat { font-size: clamp(13px, 2vh, 26px); }
   #legend { font-size: clamp(11px, 1.5vh, 18px); }
   :fullscreen #full { opacity: 0; } :fullscreen #full:hover, :fullscreen #full:focus-visible { opacity: 0.8; }
+  /* a page that is coming back to a game in play: no start screen or picker until the server answers */
+  html.resuming #cover > * { display: none !important; }
+  html.resuming #cover { display: flex !important; }
+  html.resuming #cover::after { content: 'Reconnecting to the game\2026'; font: 400 clamp(18px, 4vh, 40px) 'Special Elite', monospace; letter-spacing: 3px; color: #a39d8a; }
 </style>
 </head>
 <body>
