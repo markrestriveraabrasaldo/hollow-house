@@ -73,7 +73,7 @@ function newGame(names) {
   G = {
     round: 1, phase: 'cover', cur: 0, mode: 'move', noise: 0, keys: 0, event: null, busy: false,
     surv: use.map(([name, color, n]) => ({ name, color, i: starts[n][0], j: starts[n][1], x: px(starts[n][0]), y: py(starts[n][1]), ang: -Math.PI / 2, torch: true, alive: true, hidden: false, bottles: name === 'Mia' ? 1 : 0, plan: null, ghost: false, body: null, flick: Math.random() * 9 })),
-    items: [{ t: 'key', i: 18, j: 4 }, { t: 'key', i: 22, j: 8 }, { t: 'key', i: 5, j: 5 }, { t: 'bottle', i: 12, j: 4 }, { t: 'bottle', i: 3, j: 10 }, { t: 'bottle', i: 20, j: 8 }, { t: 'bottle', i: 17, j: 11 }],
+    items: [{ t: 'key', i: 23, j: 1 }, { t: 'key', i: 25, j: 11 }, { t: 'key', i: 5, j: 5 }, { t: 'bottle', i: 12, j: 4 }, { t: 'bottle', i: 3, j: 10 }, { t: 'bottle', i: 20, j: 8 }, { t: 'bottle', i: 17, j: 11 }],
     lis: { i: 25, j: 5, x: px(25), y: py(5), rot: Math.PI, heard: null, show: 0 },
     sta: { i: 2, j: 2, x: px(2), y: py(2), rot: 0, show: 0, frozen: false },
     rings: [], fx: [], flash: 0,
