@@ -1,12 +1,24 @@
 // Synthesized sound for Hollow House. MIA is where the listener's ears are; PANW is how wide left-to-right is.
 const MIA = { x: 640, y: 360 }; let PANW = 480;
 // ---------------------------------------------------------------- sound (all synthesized)
+// volumes from the menu: music, monsters and effects on the TV, and one for a phone's own sound. Kept on each device.
+const VOL = { music: 1, monsters: 1, fx: 1, phone: 1 };
+try { Object.assign(VOL, JSON.parse(localStorage.hhVol || '{}')); } catch (e) {}
+const volNodes = { music: [], monsters: [], fx: [] };
+function volNode(k, dest) { const g = AC.createGain(); g.gain.value = VOL[k]; g.connect(dest); volNodes[k].push(g); return g; }
+function setVol(k, v) {
+  VOL[k] = Math.max(0, Math.min(1, +v || 0)); try { localStorage.hhVol = JSON.stringify(VOL); } catch (e) {}
+  if (!AC) return;
+  for (const g of volNodes[k] || []) g.gain.setTargetAtTime(VOL[k], AC.currentTime, 0.05);
+  if (k === 'phone' && window.ROLE === 'phone' && master && !muted) master.gain.value = VOL.phone;
+}
+let fxBus, fxDry, monBus, monDry, musOut;
 let AC = null, master, bus, dryBus, noiseBuf, breathGain, breathPan, breathF, tenseGain, ambGain, muted = false;
 function audioInit() {
   if (AC) return;
   try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
   const comp = AC.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 5; const outG = AC.createGain(); outG.gain.value = 0.62; comp.connect(outG).connect(AC.destination);
-  master = AC.createGain(); master.gain.value = 1; master.connect(comp);
+  master = AC.createGain(); master.gain.value = window.ROLE === 'phone' ? VOL.phone : 1; master.connect(comp);
   noiseBuf = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate);
   const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   // a big empty room: every effect also goes through a long dark echo
@@ -15,24 +27,25 @@ function audioInit() {
   const verb = AC.createConvolver(); verb.buffer = ir; const wet = AC.createGain(); wet.gain.value = 0.9; verb.connect(wet).connect(master);
   bus = AC.createGain(); bus.connect(master); bus.connect(verb);
   dryBus = AC.createGain(); dryBus.connect(master); const send = AC.createGain(); send.gain.value = 0.18; dryBus.connect(send).connect(verb);
+  fxBus = volNode('fx', bus); fxDry = volNode('fx', dryBus); monBus = volNode('monsters', bus); monDry = volNode('monsters', dryBus); musOut = volNode('music', master);
   // background: no hiss at all. A sub drone that beats slowly, and a dark detuned pad that opens and closes
-  ambGain = AC.createGain(); ambGain.gain.value = 1; ambGain.connect(master); droneG = AC.createGain(); droneG.gain.value = 0.22; droneG.connect(ambGain);
+  ambGain = AC.createGain(); ambGain.gain.value = 1; ambGain.connect(musOut); droneG = AC.createGain(); droneG.gain.value = 0.22; droneG.connect(ambGain);
   for (const [f, v] of [[36.7, 0.22], [38.9, 0.18], [55.2, 0.07]]) { const o = AC.createOscillator(), g = AC.createGain(); o.frequency.value = f; g.gain.value = v; o.connect(g).connect(droneG); o.start(); }
   const padF = AC.createBiquadFilter(); padF.type = 'lowpass'; padF.frequency.value = 150; padF.Q.value = 4;
   const padG = AC.createGain(); padG.gain.value = 0.022; padF.connect(padG).connect(ambGain); padG.connect(verb); padGn = padG;
   for (const f of [73.4, 77.8, 110.6, 116.9]) { const o = AC.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = Math.random() * 16 - 8; o.connect(padF); o.start(); }
   const lfo = AC.createOscillator(), lg = AC.createGain(); lfo.frequency.value = 0.045; lg.gain.value = 70; lfo.connect(lg).connect(padF.frequency); lfo.start();
   // a thin, sour high tone that only appears as something gets close
-  tenseGain = AC.createGain(); tenseGain.gain.value = 0; tenseGain.connect(master); tenseGain.connect(verb);
+  tenseGain = AC.createGain(); tenseGain.gain.value = 0; tenseGain.connect(musOut); tenseGain.connect(verb);
   for (const f of [1108, 1174, 1661]) { const o = AC.createOscillator(), g = AC.createGain(); o.frequency.value = f; g.gain.value = 0.33; const t = AC.createOscillator(), tg = AC.createGain(); t.frequency.value = 3 + Math.random() * 4; tg.gain.value = 0.3; t.connect(tg).connect(g.gain); t.start(); o.connect(g).connect(tenseGain); o.start(); }
   // the Listener's breath: a wet rasp, placed left or right of you
   const br = AC.createBufferSource(); br.buffer = noiseBuf; br.loop = true;
   breathF = AC.createBiquadFilter(); breathF.type = 'bandpass'; breathF.frequency.value = 520; breathF.Q.value = 2.2;
   breathGain = AC.createGain(); breathGain.gain.value = 0;
   breathPan = AC.createStereoPanner ? AC.createStereoPanner() : AC.createGain();
-  br.connect(breathF).connect(breathGain).connect(breathPan).connect(bus); br.start();
+  br.connect(breathF).connect(breathGain).connect(breathPan).connect(monBus); br.start();
 }
-function pan(x) { const p = AC.createStereoPanner ? AC.createStereoPanner() : AC.createGain(); if (p.pan) p.pan.value = Math.max(-1, Math.min(1, (x - MIA.x) / PANW)); p.connect(bus); return p; }
+function pan(x) { const p = AC.createStereoPanner ? AC.createStereoPanner() : AC.createGain(); if (p.pan) p.pan.value = Math.max(-1, Math.min(1, (x - MIA.x) / PANW)); p.connect(fxBus); return p; }
 function tone(type, f0, f1, dur, vol, x, at) {
   if (!AC || muted) return;
   const t = AC.currentTime + (at || 0), o = AC.createOscillator(), g = AC.createGain();
@@ -75,7 +88,7 @@ const sfx = {
   click() { hiss(0.03, 0.5, 3000); tone('square', 120, 50, 0.1, 0.12); },
   // glass: the bottle clinks once, cracks, and breaks into ringing shards that scatter and bounce
   smash(x) {
-    const P = (px) => { const p = AC.createStereoPanner ? AC.createStereoPanner() : AC.createGain(); if (p.pan) p.pan.value = Math.max(-1, Math.min(1, (px - MIA.x) / PANW)); p.connect(dryBus); return p; };
+    const P = (px) => { const p = AC.createStereoPanner ? AC.createStereoPanner() : AC.createGain(); if (p.pan) p.pan.value = Math.max(-1, Math.min(1, (px - MIA.x) / PANW)); p.connect(fxDry); return p; };
     // one shard: a few fixed, inharmonic partials with an instant attack and a clean ring. No pitch slide.
     const shard = (f, dur, vol, at, px) => {
       const t = AC.currentTime + at, out = P(px);
@@ -144,7 +157,7 @@ function musicNote(f, at, vol, droop) {
 }
 function music(dt, fear) {
   if (!musG) {
-    musG = AC.createGain(); musG.gain.value = 0.8; musG.connect(bus);
+    musG = AC.createGain(); musG.gain.value = 0.8; musG.connect(volNode('music', bus));
     boxG = AC.createGain(); boxG.connect(musG);
     const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420; lp.Q.value = 3; chordG = AC.createGain(); chordG.gain.value = 0.016; lp.connect(chordG).connect(musG);
     for (let n = 0; n < 3; n++) for (const d of [-9, 10]) { const o = AC.createOscillator(); o.type = 'sawtooth'; o.frequency.value = CHORDS[0][n]; o.detune.value = d; o.connect(lp); o.start(); musPad.push([o, n]); }
@@ -188,7 +201,7 @@ function ambience(dt, fear) {
 // What makes it a mouth: vowel formants, a hard start, a short length, a tremble, and a little voice. Dry and centred.
 sfx.breath = function (vol, kind) {
   if (muted) return; duck(1.3);
-  const t = AC.currentTime + 0.02, out = AC.createGain(); out.gain.value = vol; out.connect(dryBus);
+  const t = AC.currentTime + 0.02, out = AC.createGain(); out.gain.value = vol; out.connect(monDry);
   // shaped air through a mouth: [centre, Q, level] per formant, with a tremble on the level
   const air = (t0, dur, peak, formants, atk, shake) => {
     const n = AC.createBufferSource(); n.buffer = noiseBuf; n.loop = true; const g = AC.createGain();
@@ -236,7 +249,7 @@ function listenerBreath(kind, vol, x) {
   const s = AC.createBufferSource(), g = AC.createGain(), p = AC.createStereoPanner ? AC.createStereoPanner() : AC.createGain();
   s.buffer = breathBuf[kind]; s.playbackRate.value = 0.94 + Math.random() * 0.12; g.gain.value = vol;
   if (p.pan) p.pan.value = Math.max(-1, Math.min(1, (x - MIA.x) / PANW));
-  s.connect(g).connect(p).connect(dryBus); s.start();
+  s.connect(g).connect(p).connect(monDry); s.start();
   breathPlaying = { s, g, p }; s.onended = () => { if (breathPlaying && breathPlaying.s === s) breathPlaying = null; };
   duck(Math.min(5, s.buffer.duration * 0.6));
   return s.buffer.duration / s.playbackRate.value;

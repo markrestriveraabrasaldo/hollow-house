@@ -83,8 +83,11 @@ export class Room extends DurableObject {
 
     if (m.t === 'send' && me.role === 'tv') {
       // TV to one phone or to all; the latest of each is kept for phones that reconnect
-      const last = m.to === '*' ? { '*': m.msg } : { ...((await this.ctx.storage.get('last')) || {}), [m.to]: m.msg };
-      await this.ctx.storage.put('last', last);
+      // (keep: false is for passing news, like the menu's pause, that must not replace the saved round)
+      if (m.keep !== false) {
+        const last = m.to === '*' ? { '*': m.msg } : { ...((await this.ctx.storage.get('last')) || {}), [m.to]: m.msg };
+        await this.ctx.storage.put('last', last);
+      }
       // a new round: it is saved, and the moves of the round before are let go
       if (m.to === '*' && m.msg && m.msg.t === 'plan') {
         await this.ctx.storage.put('turn', { round: m.msg.round, state: m.msg.state });

@@ -109,7 +109,7 @@ window.NET = (() => {
       };
       raw = m => {
         if (m.t !== 'send') return;
-        if (m.to === '*') { lastAll = m.msg; for (const k in lastTo) delete lastTo[k]; } else lastTo[m.to] = m.msg;
+        if (m.keep !== false) { if (m.to === '*') { lastAll = m.msg; for (const k in lastTo) delete lastTo[k]; } else lastTo[m.to] = m.msg; }
         if (m.to === '*') down({ to: '*', msg: m.msg }); else if (seats[m.to]) down({ toId: seats[m.to].id, msg: m.msg });
       };
     } else {
@@ -196,12 +196,15 @@ window.NET = (() => {
           for (const [n2, plan] of Object.entries(m.moves || {})) onPlan(n2, { t: 'plan', round: m.turn.round, plan });
           status();
         } else { lobby(); sendState(); }
+        net.settings();
       }
       else if (m.t === 'joined' || m.t === 'left') {
-        players = m.players; lobby(); status();
+        players = m.players; lobby(); status(); net.settings();
         if (m.t === 'joined' && G && G.phase === 'waiting') sendTo(m.name);
       } else if (m.t === 'from') {
         // the host's phone pressed START (or PLAY AGAIN)
+        // the menu on a phone: anyone can pause or resume; starting over, quitting and the TV's sound are the host's
+        if (m.msg && m.msg.t === 'menu') { if (['new', 'quit', 'vol'].includes(m.msg.a) && m.name !== host()) return; if (window.MENU) MENU.apply(m.msg.a, m.name, m.msg); return; }
         if (m.msg && m.msg.t === 'start') { if (m.name === host() && (!G || G.phase === 'title' || G.phase === 'end') && players.length) { newGame(players.slice()); net.tvTurn(); } return; }
         onPlan(m.name, m.msg);
       }
@@ -229,6 +232,13 @@ window.NET = (() => {
       }
       return true;
     };
+    // what every phone's menu shows: who paused, the TV's volumes, who the host is, and whether a game is on (not saved by the server)
+    net.settings = () => raw({ t: 'send', to: '*', keep: false, msg: { t: 'settings', paused: PAUSED, vol: { music: VOL.music, monsters: VOL.monsters, fx: VOL.fx }, host: host(), playing: !!(G && !['title', 'end'].includes(G.phase)) } });
+    // NEW GAME from the menu: the same players, a fresh house, round 1 (the old round's saved moves are dropped)
+    net.restart = () => {
+      raw({ t: 'send', to: '*', msg: { t: 'end', title: 'NEW GAME', text: 'Starting a new game.', restart: true } });
+      sessionStorage.removeItem('hhGame'); newGame(players.slice()); net.tvTurn();
+    };
     const sendTo = name => raw({ t: 'send', to: name, msg: { t: 'plan', state: pack(), round: G.round } });
     const sendState = () => { if (G && G.phase === 'waiting') raw({ t: 'send', to: '*', msg: { t: 'plan', state: pack(), round: G.round } }); };
     const status = () => {
@@ -250,7 +260,7 @@ window.NET = (() => {
       for (const s of G.surv) { s.locked = false; s.plan = null; }
       try { sessionStorage.hhGame = JSON.stringify(snapshot()); } catch (e) {}
       say(G.round === 1 ? 'Everyone, look at your phone.' : 'Round ' + G.round + '. Choose on your phones.', 99);
-      buttons(); status(); sendState();
+      buttons(); status(); sendState(); net.settings();
     };
     function onPlan(name, msg) {
       if (!G || G.phase !== 'waiting' || msg.t !== 'plan' || msg.round !== G.round) return;
@@ -263,7 +273,7 @@ window.NET = (() => {
     net.onReveal = () => raw({ t: 'send', to: '*', msg: { t: 'reveal', round: G.round } });
     net.onFinish = (title, text) => {
       net.endText = text; sessionStorage.removeItem('hhGame'); raw({ t: 'send', to: '*', msg: { t: 'end', title, text } });
-      setTimeout(lobby, 0);
+      setTimeout(() => { lobby(); net.settings(); }, 0);
     };
   }
 
@@ -297,6 +307,8 @@ window.NET = (() => {
     };
     net.online = up => { $('net').textContent = up ? '' : 'Reconnecting…'; };
     const me = () => G && G.surv.findIndex(s => s.name === name);
+    net.myName = () => name;
+    net.menu = (a, extra) => raw({ t: 'up', msg: Object.assign({ t: 'menu', a }, extra || {}) });
     net.on = m => {
       if (m.t === 'names') { code = m.code; if (!$('code') || G.phase === 'title') pick(m.taken); }
       else if (m.t === 'error') { if (G.phase !== 'title') pick([]); $('skillText').textContent = m.text; name = null; store.removeItem('hhName'); }
@@ -343,6 +355,12 @@ window.NET = (() => {
         if (navigator.vibrate) try { navigator.vibrate(60); } catch (e) {}
       } else if (m.t === 'reveal') {
         if (G) G.phase = 'locked'; cover('WATCH THE TV', 'Everyone has chosen. See what the house does.', null);
+      } else if (m.t === 'settings') {
+        if (window.MENU) MENU.set(m);
+      } else if (m.t === 'end' && m.restart) {
+        // the host started a new game from the menu: round 1 follows at once
+        G.phase = 'end'; planRound = 0; lockedRound = 0; sessionStorage.hhLocked = 0; sessionStorage.removeItem('hhPending'); sessionStorage.removeItem('hhGhost-' + code + '-' + name);
+        cover('NEW GAME', 'Starting a new game…', null);
       } else if (m.t === 'end') {
         G.phase = 'end'; planRound = 0; lockedRound = 0; sessionStorage.hhLocked = 0; sessionStorage.removeItem('hhGhost-' + code + '-' + name); lastEnd = m; waitCover();
       } else if (m.t === 'hostgone') {

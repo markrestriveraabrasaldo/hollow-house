@@ -4,7 +4,17 @@ const $ = id => document.getElementById(id);
 const { T, OX, OY, COLS, ROWS } = GRID;
 const img = {};
 for (const n of ['house.jpg', 'house_walls.jpg', 'dad.png', 'mia.png', 'leo.png', 'mom.png', 'stalker.png', 'listener.png']) { const i = new Image(); i.src = n; img[n.split('.')[0]] = i; }
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+// pause, and starting over: game time stops while PAUSED, and every wait or glide from a game that was replaced
+// (NEW GAME or QUIT from the menu) never finishes, so an old reveal stops where it was instead of touching the new game
+let PAUSED = null, pausedAt = 0, pausedTotal = 0, GEN = 0;
+const gnow = () => (PAUSED ? pausedAt : performance.now()) - pausedTotal;
+function setPaused(by) {
+  if (!!by === !!PAUSED) { PAUSED = by || null; return; }
+  if (by) pausedAt = performance.now(); else pausedTotal += performance.now() - pausedAt;
+  PAUSED = by || null;
+  if (AC) (PAUSED ? AC.suspend() : AC.resume()).catch(() => {});
+}
+const sleep = ms => { const gen = GEN, end = gnow() + ms; return new Promise(r => (function f() { if (gen !== GEN) return; const left = end - gnow(); if (left <= 0 && !PAUSED) r(); else setTimeout(f, PAUSED ? 100 : Math.max(1, Math.min(left, 100))); })()); };
 const px = i => OX + i * T, py = j => OY + j * T;
 const key = (i, j) => i + ',' + j;
 const RANGE = 300, SPREAD = 0.5;
@@ -234,12 +244,12 @@ $('bHide').onclick = () => { const p = cur().plan; p.hide = !p.hide; if (p.hide)
 $('bBack').onclick = () => { const s = cur(); s.plan.picked = false; G.mode = 'move'; say('Tap a marked square to move.', 99); buttons(); };
 $('bLock').onclick = () => { if (window.NET && NET.role === 'phone') return NET.sendPlan(); G.cur++; say('', 0.1); startTurn(); };
 for (const c of document.querySelectorAll('#layers input')) c.onchange = () => { LAYER[c.dataset.l] = c.checked; applyLayers(); };
-$('bMute').onclick = () => { muted = !muted; $('bMute').textContent = muted ? 'SOUND OFF' : 'SOUND ON'; if (master) master.gain.value = muted ? 0 : 1; };
+$('bMute').onclick = () => { muted = !muted; $('bMute').textContent = muted ? 'SOUND OFF' : 'SOUND ON'; if (master) master.gain.value = muted ? 0 : window.ROLE === 'phone' ? VOL.phone : 1; };
 // Browsers keep a page silent until someone taps it, and that starts over on every reload. A game that picks
 // itself back up after a reload has had no tap yet, so the first tap, click or remote button anywhere brings the sound back.
 const soundOn = () => {
   audioInit(); if (!AC) return;
-  if (AC.state === 'suspended') AC.resume().catch(() => {});
+  if (AC.state === 'suspended' && !PAUSED) AC.resume().catch(() => {});
   loadBreaths();
 };
 for (const ev of ['pointerdown', 'keydown', 'touchend']) addEventListener(ev, soundOn, { capture: true, passive: true });
@@ -248,7 +258,7 @@ hint.textContent = window.ROLE === 'phone' ? 'Tap anywhere to turn the sound on'
 hint.style.cssText = 'position:fixed;left:50%;bottom:7vh;transform:translateX(-50%);z-index:70;display:none;padding:8px 16px;border:1px solid #6d685c;background:rgba(0,0,0,0.8);color:#d6cfba;font:600 clamp(12px,1.8vh,22px) "IBM Plex Mono",monospace;letter-spacing:0.06em;pointer-events:none;border-radius:4px;';
 document.body.appendChild(hint);
 // shown only while a game is under way and the page is still silent
-setInterval(() => { const silent = !AC || AC.state !== 'running', playing = G && !['title', 'end'].includes(G.phase); hint.style.display = silent && playing && !muted ? 'block' : 'none'; }, 500);
+setInterval(() => { const silent = !AC || AC.state !== 'running', playing = G && !['title', 'end'].includes(G.phase); hint.style.display = silent && playing && !muted && !PAUSED ? 'block' : 'none'; }, 500);
 $('go').onclick = () => {
   audioInit(); if (AC) loadBreaths(); if (AC && AC.state === 'suspended') AC.resume().catch(() => {});
   if (window.NET && NET.go()) return;
@@ -259,9 +269,9 @@ $('go').onclick = () => {
 // ---------------------------------------------------------------- reveal (the TV)
 function ring(x, y, big) { G.rings.push({ x, y, t: 0, big }); }
 async function glide(o, i, j, ms) {
-  const x0 = o.x, y0 = o.y, x1 = px(i), y1 = py(j), t0 = performance.now();
+  const x0 = o.x, y0 = o.y, x1 = px(i), y1 = py(j), t0 = gnow(), gen = GEN;
   if (x1 !== x0 || y1 !== y0) o.rot = Math.atan2(y1 - y0, x1 - x0);
-  return new Promise(res => { (function f() { const k = Math.min(1, (performance.now() - t0) / ms); o.x = x0 + (x1 - x0) * k; o.y = y0 + (y1 - y0) * k; if (k < 1) requestAnimationFrame(f); else { o.i = i; o.j = j; res(); } })(); });
+  return new Promise(res => { (function f() { if (gen !== GEN) return; const k = Math.min(1, (gnow() - t0) / ms); o.x = x0 + (x1 - x0) * k; o.y = y0 + (y1 - y0) * k; if (k < 1) requestAnimationFrame(f); else { o.i = i; o.j = j; res(); } })(); });
 }
 function catchCheck(m, who) {
   for (const s of G.surv) if (s.alive && s.i === m.i && s.j === m.j && (!s.hidden || s.loud)) {
