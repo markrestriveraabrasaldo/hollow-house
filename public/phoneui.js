@@ -56,6 +56,11 @@ window.PUI = (() => {
       }
       return render();
     }
+    drag.i = i; drag.j = j; drag.w = w;
+  }
+  // a square is only picked on a clean tap (finger lifted without sliding), so aiming the torch never moves you
+  function tapAt(i, j, w) {
+    const s = me(), p = s.plan;
     if (key(i, j) in s.reachB.dist) {
       if (occupied(s, i, j)) { say('Someone is standing there.', 2); return; }
       setDest(i, j); return render();
@@ -65,12 +70,18 @@ window.PUI = (() => {
   function move(e) {
     if (!drag || !e.buttons || !G || G.phase !== 'plan' || mode === 'target') return;
     const s = me(), p = s.plan; if (!p.chosen || s.ghost || p.hide) return;
-    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 8) drag.moved = true;
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 10) drag.moved = true;
     if (drag.moved) { aimAt(worldOf(e)); render(); }
+  }
+  function up() {
+    const d = drag; drag = null;
+    if (!d || d.moved || d.i === undefined || !G || G.phase !== 'plan' || mode === 'target') return;
+    tapAt(d.i, d.j, d.w);
   }
   cv.addEventListener('pointerdown', down);
   cv.addEventListener('pointermove', move);
-  addEventListener('pointerup', () => { drag = null; });
+  addEventListener('pointerup', up);
+  addEventListener('pointercancel', () => { drag = null; });
 
   // the cards that fit where you are going
   function cards() {

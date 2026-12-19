@@ -457,6 +457,7 @@ function world(c, f = 1) { const k = cam.z * SCL * f; c.setTransform(k, 0, 0, k,
 function sprite(im, x, y, rot, size, alpha) { if (!im.complete || !im.naturalWidth) return; ctx.save(); ctx.translate(x, y); ctx.rotate(rot + Math.PI / 2); if (alpha !== undefined) ctx.globalAlpha *= alpha; ctx.drawImage(im, -size / 2, -size / 2, size, size); ctx.restore(); }
 function poly(c, pts) { c.beginPath(); c.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]); c.closePath(); }
 function monsters() { const L = G.lis, S = G.sta; sprite(img.listener, L.x, L.y, L.rot, 100); sprite(img.stalker, S.x + (S.frozen ? (Math.random() - 0.5) : 0), S.y, S.rot, 84); }
+const PHONEV = window.ROLE === 'phone';
 function draw(dt) {
   tclock += dt; cam.x += (camTo.x - cam.x) * Math.min(1, dt * 5); cam.y += (camTo.y - cam.y) * Math.min(1, dt * 5); cam.z += (camTo.z - cam.z) * Math.min(1, dt * 5);
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cv.width, cv.height);
@@ -466,12 +467,12 @@ function draw(dt) {
   const plan = G.phase === 'plan', me = plan ? cur() : null;
   for (const s of G.surv) { if (!s.alive) continue; if (plan && s !== me && !sees(me, s.x, s.y) && Math.hypot(s.x - me.x, s.y - me.y) > (me.ghost ? 100 : 60)) continue; sprite(img[s.name.toLowerCase()], s.x, s.y, s.ang, 58, s.hidden ? 0.3 : 1); }
   // darkness with torch beams cut out
-  world(dx, DS); dx.globalCompositeOperation = 'source-over'; dx.save(); dx.setTransform(1, 0, 0, 1, 0, 0); dx.clearRect(0, 0, dark.width, dark.height); dx.fillStyle = plan ? 'rgba(2,4,6,0.9)' : 'rgba(2,4,6,0.86)'; dx.fillRect(0, 0, dark.width, dark.height); dx.restore();
+  world(dx, DS); dx.globalCompositeOperation = 'source-over'; dx.save(); dx.setTransform(1, 0, 0, 1, 0, 0); dx.clearRect(0, 0, dark.width, dark.height); dx.fillStyle = plan ? (PHONEV ? 'rgba(2,4,6,0.74)' : 'rgba(2,4,6,0.9)') : 'rgba(2,4,6,0.86)'; dx.fillRect(0, 0, dark.width, dark.height); dx.restore();
   dx.globalCompositeOperation = 'destination-out';
   const cones = [];
   for (const s of G.surv) {
     if ((plan && s !== me) || (!s.alive && !plan)) continue;
-    const gr = s.alive ? 36 : 110, g0 = dx.createRadialGradient(s.x, s.y, 2, s.x, s.y, gr); g0.addColorStop(0, 'rgba(0,0,0,0.5)'); g0.addColorStop(1, 'rgba(0,0,0,0)'); dx.fillStyle = g0; dx.fillRect(s.x - gr, s.y - gr, gr * 2, gr * 2);
+    const gr = s.alive ? (plan && PHONEV ? 95 : 36) : 110, g0 = dx.createRadialGradient(s.x, s.y, 2, s.x, s.y, gr); g0.addColorStop(0, 'rgba(0,0,0,0.5)'); g0.addColorStop(1, 'rgba(0,0,0,0)'); dx.fillStyle = g0; dx.fillRect(s.x - gr, s.y - gr, gr * 2, gr * 2);
     if (!s.alive || !s.torch || s.hidden) continue;
     const fl = 0.86 + 0.14 * Math.sin(tclock * 31 + s.flick) * Math.sin(tclock * 7.3 + s.flick) - ((G.event && G.event.t === 'flicker' && Math.random() < 0.08) ? 0.5 : 0);
     const ox = s.x + Math.cos(s.ang) * 22, oy = s.y + Math.sin(s.ang) * 22, pts = cone(occ(ox, oy) ? s.x : ox, occ(ox, oy) ? s.y : oy, s.ang, SPREAD, reach());
@@ -480,6 +481,8 @@ function draw(dt) {
   }
   for (const f of G.flares) { const x = px(f.i), y = py(f.j), g = dx.createRadialGradient(x, y, 10, x, y, T * 2.2); g.addColorStop(0, 'rgba(0,0,0,0.95)'); g.addColorStop(0.6, 'rgba(0,0,0,0.8)'); g.addColorStop(1, 'rgba(0,0,0,0)'); dx.fillStyle = g; dx.fillRect(x - T * 2.2, y - T * 2.2, T * 4.4, T * 4.4); }
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(dark, 0, 0, cv.width, cv.height); world(ctx);
+  // on a phone the rooms show faintly through the dark while you plan, so walls and doorways can be read
+  if (plan && PHONEV && img.house.complete && img.house.naturalWidth) { ctx.save(); ctx.globalAlpha = 0.2; ctx.drawImage(img.house, 0, 0, 1280, 720); ctx.restore(); }
   for (const f of G.flares) { const x = px(f.i), y = py(f.j); ctx.save(); ctx.beginPath(); ctx.rect(x - T * 1.5, y - T * 1.5, T * 3, T * 3); ctx.clip(); monsters(); ctx.restore(); ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(x, y, 4, x, y, T * 2); g.addColorStop(0, 'rgba(255,120,80,0.28)'); g.addColorStop(1, 'rgba(255,120,80,0)'); ctx.fillStyle = g; ctx.fillRect(x - T * 2, y - T * 2, T * 4, T * 4); ctx.globalCompositeOperation = 'source-over'; }
   for (const b of G.blocks) { const x = px(b.i), y = py(b.j); ctx.save(); ctx.translate(x, y); ctx.strokeStyle = '#6b4a2a'; ctx.lineWidth = 6; ctx.lineCap = 'round'; for (const a of [0.6, -0.6]) { ctx.save(); ctx.rotate(a); ctx.beginPath(); ctx.moveTo(-16, 0); ctx.lineTo(16, 0); ctx.stroke(); ctx.restore(); } ctx.restore(); }
   // creatures only exist on screen where a beam touches them (or for a moment after they take someone)

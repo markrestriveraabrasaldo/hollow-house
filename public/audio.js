@@ -12,10 +12,12 @@ function setVol(k, v) {
   for (const g of volNodes[k] || []) g.gain.setTargetAtTime(VOL[k], AC.currentTime, 0.05);
   if (k === 'phone' && window.ROLE === 'phone' && master && !muted) master.gain.value = VOL.phone;
 }
+let PHONE = false;
 let fxBus, fxDry, monBus, monDry, musOut;
 let AC = null, master, bus, dryBus, noiseBuf, breathGain, breathPan, breathF, tenseGain, ambGain, muted = false;
 function audioInit() {
   if (AC) return;
+  PHONE = window.ROLE === 'phone';
   try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
   const comp = AC.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 5; const outG = AC.createGain(); outG.gain.value = 0.62; comp.connect(outG).connect(AC.destination);
   master = AC.createGain(); master.gain.value = window.ROLE === 'phone' ? VOL.phone : 1; master.connect(comp);
@@ -24,7 +26,7 @@ function audioInit() {
   // a big empty room: every effect also goes through a long dark echo
   const len = AC.sampleRate * 2.6, ir = AC.createBuffer(2, len, AC.sampleRate);
   for (let c = 0; c < 2; c++) { const ch = ir.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * 0.22; ch[i] = lp * Math.pow(1 - i / len, 2.6); } }
-  const verb = AC.createConvolver(); verb.buffer = ir; const wet = AC.createGain(); wet.gain.value = 0.9; verb.connect(wet).connect(master);
+  const verb = AC.createConvolver(); verb.buffer = ir; const wet = AC.createGain(); wet.gain.value = PHONE ? 0.22 : 0.9; // a phone speaker turns the long echo into a hiss verb.connect(wet).connect(master);
   bus = AC.createGain(); bus.connect(master); bus.connect(verb);
   dryBus = AC.createGain(); dryBus.connect(master); const send = AC.createGain(); send.gain.value = 0.18; dryBus.connect(send).connect(verb);
   fxBus = volNode('fx', bus); fxDry = volNode('fx', dryBus); monBus = volNode('monsters', bus); monDry = volNode('monsters', dryBus); musOut = volNode('music', master);
@@ -117,7 +119,9 @@ const sfx = {
     }
     if (ambGain) { const t = AC.currentTime; ambGain.gain.cancelScheduledValues(t); ambGain.gain.setValueAtTime(1, t); ambGain.gain.linearRampToValueAtTime(0.12, t + 0.25); ambGain.gain.setValueAtTime(0.12, t + 2.6); ambGain.gain.linearRampToValueAtTime(1, t + 6); }
   },
-  beat(v) { v *= 1.6; duck(0.7); for (const [at, k] of [[0, 1], [0.19, 0.7]]) { tone('sine', 68, 36, 0.16, v * k, undefined, at); tone('triangle', 150, 62, 0.11, v * k * 0.9, undefined, at); tone('sine', 240, 90, 0.06, v * k * 0.5, undefined, at); hiss(0.03, v * k * 0.18, 300, 'lowpass', undefined, at); } },
+  beat(v) {
+    if (PHONE) return phoneBeat(v);
+    v *= 1.6; duck(0.7); for (const [at, k] of [[0, 1], [0.19, 0.7]]) { tone('sine', 68, 36, 0.16, v * k, undefined, at); tone('triangle', 150, 62, 0.11, v * k * 0.9, undefined, at); tone('sine', 240, 90, 0.06, v * k * 0.5, undefined, at); hiss(0.03, v * k * 0.18, 300, 'lowpass', undefined, at); } },
   // far-off things the house does by itself
   groan() { const x = MIA.x + (Math.random() - 0.5) * 900; rattle(1.8 + Math.random() * 1.5, 9, 22, [[140, 10], [233, 14], [410, 10], [820, 8]], 2.4, x, 0, 0.4); duck(2.6); },
   knock() { const x = MIA.x + (Math.random() - 0.5) * 900, n = 2 + (Math.random() * 3 | 0); for (let i = 0; i < n; i++) { const at = i * (0.28 + Math.random() * 0.1); tone('sine', 130, 60, 0.14, 1.3, x, at); tone('triangle', 320, 140, 0.07, 0.7, x, at); hiss(0.05, 0.6, 900, 'lowpass', x, at); } duck(1.6); },
@@ -127,6 +131,21 @@ const sfx = {
     rattle(2.2, 60, 14, [[700, 6], [1500, 6], [2900, 5]], 0.9, MIA.x, 0, 1.0); hiss(0.08, 1.5, 300, 'highpass'); hiss(2.0, 0.5, 500, 'lowpass');
   },
 };
+// the phone's heartbeat: a small speaker cannot play the TV's deep thump, so this one sits higher, with no hiss and no echo,
+// and the phone buzzes in time with it
+function phoneBeat(v) {
+  duck(0.7); v = Math.min(1.4, v * 1.3);
+  for (const [at, k] of [[0, 1], [0.19, 0.7]]) {
+    const t = AC.currentTime + at;
+    for (const [f0, f1, dur, a, type] of [[190, 95, 0.13, 1, 'sine'], [300, 150, 0.08, 0.45, 'triangle']]) {
+      const o = AC.createOscillator(), g = AC.createGain(); o.type = type;
+      o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v * k * a, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g).connect(fxDry); o.start(t); o.stop(t + dur + 0.03);
+    }
+  }
+  if (navigator.vibrate) try { navigator.vibrate([40, 150, 30]); } catch (e) {}
+}
 let ambT = 4;
 // every background layer can be switched off on its own, so each one can be heard and judged alone
 // important sounds push the music and the hum down for a moment so they are never buried
