@@ -1,0 +1,210 @@
+// Hollow House phone screen: one question at a time. "Where to?" on the map, then "Then what?" as a few cards
+// that fit the square you picked, a plan line in plain words, and a hold to lock in.
+// Loaded after game.js on the phone page only; game.js hands planning to it when window.PUI is set.
+window.PUI = (() => {
+  const $ = id => document.getElementById(id);
+  let mode = 'move'; // 'move': pick a square · 'target': pick where a bottle or a signature goes
+  let drag = null;
+  const me = () => G.surv[G.cur];
+  const plan = () => me().plan;
+
+  // ---------------------------------------------------------------- the panel under the map
+  const bar = $('bar');
+  const box = document.createElement('div'); box.id = 'act';
+  box.innerHTML = `
+    <div id="actHead"><span id="actQ">1. WHERE TO?</span><span id="actInfo"></span></div>
+    <div id="cards"></div>
+    <div id="planLine" role="status"></div>
+    <div id="lockRow">
+      <button id="torchSw" class="ghost" aria-pressed="true">TORCH ON</button>
+      <button id="bHold"><span id="holdFill"></span><span id="holdText">PICK A SQUARE</span></button>
+    </div>`;
+  bar.parentNode.insertBefore(box, bar.nextSibling);
+  bar.style.display = 'none';
+  const here = document.createElement('div'); here.id = 'here'; $('wrap').appendChild(here);
+  const mini = document.createElement('canvas'); mini.id = 'mini'; mini.width = 192; mini.height = 108; mini.setAttribute('aria-hidden', 'true'); $('wrap').appendChild(mini);
+
+  // ---------------------------------------------------------------- planning
+  function begin(s) {
+    mode = 'move';
+    const p = s.plan; p.chosen = false; p.card = 'move';
+    if (s.hidden) { p.hide = true; p.card = 'hide'; p.chosen = true; }
+    render();
+  }
+  const occupied = (s, i, j) => G.surv.some(o => o !== s && o.alive && o.i === i && o.j === j);
+  function setDest(i, j) {
+    const s = me(), p = s.plan;
+    p.i = i; p.j = j; p.path = pathTo(s.reachB, i, j); p.picked = true; p.chosen = true;
+    p.hide = false; p.throwAt = null; p.sig = null; p.card = 'move'; mode = 'move';
+    if (p.path.length > 1) { const a = p.path[p.path.length - 2]; p.ang = Math.atan2(j - a[1], i - a[0]); }
+    if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
+  }
+  function aimAt(w) { const p = plan(), dx = w.x - px(p.i), dy = w.y - py(p.j); if (Math.hypot(dx, dy) > 6) p.ang = Math.atan2(dy, dx); }
+  function down(e) {
+    if (!G || G.phase !== 'plan') return;
+    const s = me(), p = s.plan, w = worldOf(e), i = Math.round((w.x - OX) / T), j = Math.round((w.y - OY) / T);
+    drag = { x: e.clientX, y: e.clientY, moved: false };
+    if (mode === 'target') {
+      if (p.card === 'throw') {
+        if (canThrow(p.i, p.j, i, j)) { p.throwAt = [i, j]; mode = 'move'; }
+        else say(walk(i, j) && Math.hypot(i - p.i, j - p.j) <= 4.3 ? 'A wall is in the way.' : 'Too far. Pick a glowing square.', 2);
+      } else if (p.card === 'sig') {
+        const g = SIG[s.name];
+        if (sigOk(s.name, p.i, p.j, i, j)) { p.sig = { t: g.t, at: [i, j] }; mode = 'move'; }
+        else say('Pick one of the glowing squares.', 2);
+      }
+      return render();
+    }
+    if (key(i, j) in s.reachB.dist) {
+      if (occupied(s, i, j)) { say('Someone is standing there.', 2); return; }
+      setDest(i, j); return render();
+    }
+    if (p.chosen && !s.ghost) { aimAt(w); render(); }
+  }
+  function move(e) {
+    if (!drag || !e.buttons || !G || G.phase !== 'plan' || mode === 'target') return;
+    const s = me(), p = s.plan; if (!p.chosen || s.ghost || p.hide) return;
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 8) drag.moved = true;
+    if (drag.moved) { aimAt(worldOf(e)); render(); }
+  }
+  cv.addEventListener('pointerdown', down);
+  cv.addEventListener('pointermove', move);
+  addEventListener('pointerup', () => { drag = null; });
+
+  // the cards that fit where you are going
+  function cards() {
+    const s = me(), p = s.plan, out = [];
+    if (!p.chosen) return out;
+    const d = p.path.length - 1, loud = !s.ghost && d > quiet(s);
+    if (s.ghost) {
+      out.push({ id: 'move', title: d ? 'Drift there' : 'Stay here', desc: 'Nothing can hurt you. You see creatures near you.', cost: 'Silent', ok: true });
+      out.push({ id: 'knock', title: 'Knock', desc: 'Bang on the wall where you end up.', cost: 'Loud: draws what hears', ok: true, warm: true });
+      return out;
+    }
+    out.push({ id: 'move', title: d === 0 ? 'Stay here' : loud ? 'Run there' : 'Sneak there', desc: d === 0 ? 'Keep still and keep watch.' : 'Just move. Keep your hands free.', cost: loud ? 'Loud' : 'Quiet', ok: true, warm: loud });
+    const spot = HIDES[key(p.i, p.j)];
+    if (spot) out.push({ id: 'hide', title: 'Hide', desc: 'Hide ' + (spot.startsWith('the') ? 'in ' : '') + spot + '. Torch off.', cost: loud ? 'Safe only if you get there quietly' : 'Silent', ok: true });
+    out.push({ id: 'throw', title: 'Throw a bottle', desc: s.bottles ? 'Then tap where it lands. Never through a wall.' : 'You have no bottles. Pick one up first.', cost: s.bottles ? 'Loud where it lands · ' + s.bottles + ' left' : 'None left', ok: s.bottles > 0, warm: true });
+    const g = SIG[s.name];
+    out.push({ id: 'sig', title: g.name.charAt(0) + g.name.slice(1).toLowerCase(), desc: g.text, cost: s.charges > 0 ? g.cost + ' · ' + s.charges + (s.charges === 1 ? ' charge' : ' charges') : 'No charges. Each key found gives one back.', ok: s.charges > 0, gold: true, warm: /loud|bright|bang/i.test(g.cost) });
+    return out;
+  }
+  function pick(id) {
+    const s = me(), p = s.plan;
+    p.hide = false; p.throwAt = null; p.sig = null; p.knock = false; mode = 'move'; p.card = id;
+    if (id === 'hide') p.hide = true;
+    else if (id === 'knock') p.knock = true;
+    else if (id === 'throw') mode = 'target';
+    else if (id === 'sig') { const g = SIG[s.name]; if (g.t === 'hush') p.sig = { t: 'hush' }; else mode = 'target'; }
+    if (mode === 'target' && navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
+    render();
+  }
+
+  // ---------------------------------------------------------------- words
+  const where = (i, j) => 'the ' + room(px(i), py(j));
+  function sentence() {
+    const s = me(), p = s.plan;
+    if (!p.chosen) return s.ghost ? 'Tap a square to drift there, or tap yourself to stay.' : 'Tap a lit square to go there, or tap yourself to stay. Pale squares are quiet, orange ones loud.';
+    const d = p.path.length - 1, loud = !s.ghost && d > quiet(s);
+    let a = d === 0 ? s.name + ' stays in ' + where(p.i, p.j) : s.name + (s.ghost ? ' drifts ' : loud ? ' runs ' : ' sneaks ') + d + (d === 1 ? ' square' : ' squares') + ' into ' + where(p.i, p.j) + (s.ghost ? '' : loud ? ' (loud)' : ' (quiet)');
+    if (p.card === 'hide') a += ', then hides.';
+    else if (p.card === 'knock') a += ', then knocks.';
+    else if (p.card === 'throw') a += p.throwAt ? ', then throws a bottle into ' + where(p.throwAt[0], p.throwAt[1]) + '.' : '. Now tap where the bottle lands.';
+    else if (p.card === 'sig') {
+      const g = SIG[s.name];
+      if (g.t === 'hush') a += ', then hushes everyone near.';
+      else if (!p.sig) a += g.t === 'slam' ? '. Now tap the square beside you to bar.' : '. Now tap where the ' + g.short.toLowerCase() + ' goes.';
+      else a += g.t === 'flare' ? ', then lights a flare in ' + where(p.sig.at[0], p.sig.at[1]) + '.' : g.t === 'decoy' ? ', then sets a decoy ticking in ' + where(p.sig.at[0], p.sig.at[1]) + '.' : ', then slams a barricade beside ' + (s.name === 'Leo' ? 'him' : 'them') + '.';
+    } else a += '.';
+    if (!s.ghost && p.card !== 'hide') a += p.torch ? ' Torch on: drag the map to point it.' : ' Torch off.';
+    return a;
+  }
+  const ready = () => { const s = me(), p = s.plan; return p.chosen && mode !== 'target' && !(p.card === 'throw' && !p.throwAt) && !(p.card === 'sig' && !p.sig); };
+
+  // ---------------------------------------------------------------- draw the panel
+  function render() {
+    const planning = G && G.phase === 'plan';
+    box.style.display = planning ? '' : 'none'; here.style.display = mini.style.display = planning ? '' : 'none';
+    if (!planning) return;
+    const s = me(), p = s.plan, list = cards();
+    $('actQ').textContent = !p.chosen ? '1. WHERE TO?' : mode === 'target' ? '3. WHERE TO AIM?' : '2. THEN WHAT?';
+    $('actInfo').textContent = s.ghost ? 'GHOST' : 'BOTTLES ' + s.bottles + ' · CHARGES ' + s.charges;
+    $('cards').innerHTML = list.map(k => `<button class="card${k.gold ? ' gold' : ''}${p.card === k.id ? ' sel' : ''}" data-id="${k.id}" ${k.ok ? '' : 'disabled'} style="${p.card === k.id ? 'border-color:' + s.color : ''}"><b>${k.title}</b><span>${k.desc}</span><i class="${k.warm ? 'warm' : ''}">${k.cost}</i></button>`).join('')
+      || '<div class="empty">Your choices for that square show up here.</div>';
+    for (const b of $('cards').querySelectorAll('button')) b.onclick = () => pick(b.dataset.id);
+    $('planLine').textContent = sentence();
+    const t = $('torchSw'); t.style.visibility = s.ghost || !p.chosen || p.hide ? 'hidden' : 'visible';
+    t.textContent = p.torch ? 'TORCH ON' : 'TORCH OFF'; t.className = p.torch ? 'ghost' : 'ghost on'; t.setAttribute('aria-pressed', p.torch ? 'true' : 'false');
+    const h = $('bHold'); h.disabled = !ready();
+    $('holdText').textContent = ready() ? 'HOLD TO LOCK IN' : !p.chosen ? 'PICK A SQUARE' : 'TAP THE MAP';
+    here.textContent = mode === 'target' ? (p.card === 'throw' ? 'TAP WHERE THE BOTTLE LANDS' : 'TAP A GLOWING SQUARE') : 'YOU ARE IN THE ' + room(s.x, s.y).toUpperCase();
+    here.className = mode === 'target' ? 'aim' : '';
+    $('who').innerHTML = '';
+  }
+  $('torchSw').onclick = () => { const p = plan(); p.torch = !p.torch; render(); };
+  // hold to lock in, so a stray tap never sends a half-made plan; a keyboard press locks at once
+  let holdT = null;
+  const hb = $('bHold'), fill = $('holdFill');
+  const lock = () => { clearTimeout(holdT); holdT = null; fill.style.transition = 'none'; fill.style.width = '0'; if (!ready()) return; if (navigator.vibrate) try { navigator.vibrate(40); } catch (e) {} $('bLock').onclick(); };
+  hb.addEventListener('pointerdown', e => { if (hb.disabled) return; e.preventDefault(); fill.style.transition = 'width 0.6s linear'; fill.style.width = '100%'; holdT = setTimeout(lock, 600); });
+  const cancel = () => { if (!holdT) return; clearTimeout(holdT); holdT = null; fill.style.transition = 'width 0.15s'; fill.style.width = '0'; };
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) hb.addEventListener(ev, cancel);
+  hb.addEventListener('click', e => { if (e.detail === 0) lock(); });
+  hb.addEventListener('contextmenu', e => e.preventDefault());
+
+  // ---------------------------------------------------------------- marks on the map
+  function sq(c, i, j, fill, stroke, dash) {
+    const x = px(i) - T / 2 + 2, y = py(j) - T / 2 + 2, w = T - 4;
+    c.fillStyle = fill; c.fillRect(x, y, w, w);
+    if (stroke) { c.strokeStyle = stroke; c.lineWidth = 1.5; c.setLineDash(dash ? [4, 3] : []); c.strokeRect(x, y, w, w); c.setLineDash([]); }
+  }
+  function marks(c, s, tc) {
+    const p = s.plan, b = s.reachB, pulse = 0.5 + 0.5 * Math.sin(tc * 3);
+    if (mode !== 'target') for (const k in b.dist) {
+      const [i, j] = k.split(',').map(Number), d = b.dist[k], q = s.ghost || d <= quiet(s);
+      if (d === 0) continue;
+      // quiet and loud differ in shape too (solid vs dashed edge), not only in colour
+      sq(c, i, j, q ? 'rgba(236,230,216,0.22)' : 'rgba(224,150,60,0.28)', q ? 'rgba(236,230,216,0.7)' : 'rgba(240,160,70,0.9)', !q);
+    }
+    if (mode === 'target') {
+      const g = SIG[s.name];
+      for (let i = p.i - 7; i <= p.i + 7; i++) for (let j = p.j - 7; j <= p.j + 7; j++) {
+        const ok = p.card === 'throw' ? canThrow(p.i, p.j, i, j) : sigOk(s.name, p.i, p.j, i, j);
+        if (ok) sq(c, i, j, `rgba(79,179,189,${0.18 + 0.12 * pulse})`, 'rgba(79,179,189,0.85)');
+      }
+    }
+    if (!p.chosen) return;
+    c.strokeStyle = s.color; c.lineWidth = 2; c.setLineDash([5, 5]); c.beginPath(); p.path.forEach(([i, j], n) => n ? c.lineTo(px(i), py(j)) : c.moveTo(px(i), py(j))); c.stroke(); c.setLineDash([]);
+    const x = px(p.i), y = py(p.j); c.lineWidth = 2.5; c.beginPath(); c.arc(x, y, 14, 0, 7); c.stroke();
+    if (p.torch && !p.hide && !s.ghost) { c.globalAlpha = 0.55; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x, y); c.arc(x, y, 90, p.ang - SPREAD, p.ang + SPREAD); c.closePath(); c.stroke(); c.globalAlpha = 1; }
+    const X = (i, j, col) => { const tx = px(i), ty = py(j); c.strokeStyle = col; c.lineWidth = 2.5; c.beginPath(); c.moveTo(tx - 8, ty - 8); c.lineTo(tx + 8, ty + 8); c.moveTo(tx + 8, ty - 8); c.lineTo(tx - 8, ty + 8); c.stroke(); };
+    if (p.throwAt) {
+      const tx = px(p.throwAt[0]), ty = py(p.throwAt[1]); c.strokeStyle = 'rgba(159,192,143,0.8)'; c.setLineDash([3, 4]); c.lineWidth = 1.5; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo((x + tx) / 2, (y + ty) / 2 - 40, tx, ty); c.stroke(); c.setLineDash([]);
+      X(p.throwAt[0], p.throwAt[1], '#d9553a'); c.strokeStyle = 'rgba(217,85,58,0.35)'; c.beginPath(); c.arc(tx, ty, 150, 0, 7); c.stroke();
+    }
+    if (p.sig && p.sig.at) {
+      const [i, j] = p.sig.at;
+      if (p.sig.t === 'flare') { c.fillStyle = 'rgba(255,140,90,0.22)'; c.fillRect(px(i) - T * 1.5, py(j) - T * 1.5, T * 3, T * 3); c.strokeStyle = '#f0a35a'; c.lineWidth = 1.5; c.strokeRect(px(i) - T * 1.5, py(j) - T * 1.5, T * 3, T * 3); }
+      else if (p.sig.t === 'decoy') { X(i, j, '#e3b65a'); c.strokeStyle = 'rgba(227,182,90,0.4)'; c.beginPath(); c.arc(px(i), py(j), 150, 0, 7); c.stroke(); }
+      else sq(c, i, j, 'rgba(107,74,42,0.7)', '#c79a5a');
+    }
+    if (p.sig && p.sig.t === 'hush') { c.strokeStyle = 'rgba(183,156,224,0.7)'; c.setLineDash([4, 4]); c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, T * 2.2, 0, 7); c.stroke(); c.setLineDash([]); }
+  }
+
+  // the whole house in the corner: your dot, the part the close-up shows, and the way out
+  function drawMini() {
+    if (!G || G.phase !== 'plan') return;
+    const m = mini.getContext('2d'), k = mini.width / 1280, s = me();
+    m.clearRect(0, 0, mini.width, mini.height);
+    if (img.house.complete && img.house.naturalWidth) { m.globalAlpha = 0.8; m.drawImage(img.house, 0, 0, mini.width, mini.height); m.globalAlpha = 1; }
+    m.fillStyle = 'rgba(0,0,0,0.35)'; m.fillRect(0, 0, mini.width, mini.height);
+    m.strokeStyle = '#7fd07a'; m.lineWidth = 2; m.strokeRect((OX + 7.5 * T) * k, (OY + 9.5 * T) * k, 8 * T * k, 3.6 * T * k);
+    m.fillStyle = '#7fd07a'; m.font = '600 13px "IBM Plex Mono", monospace'; m.fillText('EXIT', (OX + 9.8 * T) * k, (OY + 11.6 * T) * k);
+    const vw = cv.width / (cam.z * SCL), vh = cv.height / (cam.z * SCL);
+    m.strokeStyle = '#ffffff'; m.lineWidth = 2; m.strokeRect((cam.x - vw / 2) * k, (cam.y - vh / 2) * k, vw * k, vh * k);
+    m.fillStyle = s.color; m.beginPath(); m.arc(s.x * k, s.y * k, 5, 0, 7); m.fill(); m.strokeStyle = '#000'; m.lineWidth = 1.5; m.stroke();
+  }
+  setInterval(drawMini, 200);
+
+  return { begin, render, marks, sentence, ready };
+})();

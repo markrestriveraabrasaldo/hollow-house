@@ -139,15 +139,17 @@ window.NET = (() => {
   // the parts of the game state a phone needs; animation leftovers stay behind
   const r2 = v => Math.round(v * 100) / 100;
   const pack = () => ({ r: G.round, n: G.noise, k: G.keys, e: G.event,
-    s: G.surv.map(q => [q.name, q.i, q.j, r2(q.ang), q.torch ? 1 : 0, q.alive ? 1 : 0, q.hidden ? 1 : 0, q.bottles, q.ghost ? 1 : 0, q.body]),
+    s: G.surv.map(q => [q.name, q.i, q.j, r2(q.ang), q.torch ? 1 : 0, q.alive ? 1 : 0, q.hidden ? 1 : 0, q.bottles, q.ghost ? 1 : 0, q.body, q.charges]),
+    fl: G.flares, bk: G.blocks,
     dr: G.doors, it: G.items.map(q => [q.t, q.i, q.j]), l: [G.lis.i, G.lis.j, r2(G.lis.rot)], st: [G.sta.i, G.sta.j, r2(G.sta.rot)] });
   const unpack = d => {
     newGame(d.s.map(q => q[0]));
     G.round = d.r; G.noise = d.n; G.keys = d.k; G.event = d.e;
     G.doors = d.dr || [0, 1, 2, 3]; applyDoors(G.doors);
-    d.s.forEach(([name, i, j, ang, torch, alive, hidden, bottles, ghost, body]) => {
-      const q = G.surv.find(z => z.name === name); Object.assign(q, { i, j, x: px(i), y: py(j), ang, torch: !!torch, alive: !!alive, hidden: !!hidden, bottles, ghost: !!ghost, body });
+    d.s.forEach(([name, i, j, ang, torch, alive, hidden, bottles, ghost, body, charges]) => {
+      const q = G.surv.find(z => z.name === name); Object.assign(q, { i, j, x: px(i), y: py(j), ang, torch: !!torch, alive: !!alive, hidden: !!hidden, bottles, ghost: !!ghost, body, charges: charges ?? q.charges });
     });
+    G.flares = d.fl || []; G.blocks = d.bk || [];
     G.items = d.it.map(([t, i, j]) => ({ t, i, j }));
     Object.assign(G.lis, { i: d.l[0], j: d.l[1], x: px(d.l[0]), y: py(d.l[1]), rot: d.l[2] });
     Object.assign(G.sta, { i: d.st[0], j: d.st[1], x: px(d.st[0]), y: py(d.st[1]), rot: d.st[2] });
@@ -199,7 +201,7 @@ window.NET = (() => {
         net.settings();
       }
       else if (m.t === 'joined' || m.t === 'left') {
-        players = m.players; lobby(); status(); net.settings();
+        players = m.players; lobby(); status(); net.settings(); if (G && G.phase === 'waiting') check();
         if (m.t === 'joined' && G && G.phase === 'waiting') sendTo(m.name);
       } else if (m.t === 'from') {
         // the host's phone pressed START (or PLAY AGAIN)
@@ -251,8 +253,17 @@ window.NET = (() => {
       $('status').innerHTML = rows + (missing && missing < G.surv.length ? '<button id="skip" class="ghost">SKIP THE REST</button>' : '');
       const sk = $('skip'); if (sk) sk.onclick = () => { for (const s of G.surv) if (!s.locked) stay(s); check(); };
     };
-    const stay = s => { s.plan = { i: s.i, j: s.j, path: [[s.i, s.j]], ang: s.ang, torch: s.torch && !s.ghost, throwAt: null, hide: s.hidden, picked: true, knock: false }; s.locked = true; };
-    const check = () => { status(); if (G.surv.every(s => s.locked)) { $('status').innerHTML = ''; reveal(); } };
+    const stay = s => { s.plan = { i: s.i, j: s.j, path: [[s.i, s.j]], ang: s.ang, torch: s.torch && !s.ghost, throwAt: null, hide: s.hidden, picked: true, knock: false, sig: null }; s.locked = true; };
+    // a survivor whose phone is gone (asleep, closed, out of battery) stays still once everyone with a phone has
+    // locked in, after a short wait in case it comes back; they rejoin the next round as soon as the phone does
+    let awayT = null;
+    const check = () => {
+      status(); clearTimeout(awayT);
+      if (G.surv.every(s => s.locked)) { $('status').innerHTML = ''; reveal(); return; }
+      const open = G.surv.filter(s => !s.locked), here = open.filter(s => players.includes(s.name));
+      if (!here.length && players.length) awayT = setTimeout(() => { if (!G || G.phase !== 'waiting') return; for (const s of G.surv) if (!s.locked && !players.includes(s.name)) stay(s); check(); }, 5000);
+    };
+    net.check = () => G && G.phase === 'waiting' && check();
     // a new planning turn: everyone chooses at once on their own phone
     net.tvTurn = () => {
       G.phase = 'waiting'; G.cur = 0; $('cover').style.display = 'none';
@@ -260,14 +271,17 @@ window.NET = (() => {
       for (const s of G.surv) { s.locked = false; s.plan = null; }
       try { sessionStorage.hhGame = JSON.stringify(snapshot()); } catch (e) {}
       say(G.round === 1 ? 'Everyone, look at your phone.' : 'Round ' + G.round + '. Choose on your phones.', 99);
-      buttons(); status(); sendState(); net.settings();
+      buttons(); status(); sendState(); net.settings(); check();
     };
     function onPlan(name, msg) {
       if (!G || G.phase !== 'waiting' || msg.t !== 'plan' || msg.round !== G.round) return;
       const s = G.surv.find(q => q.name === name); if (!s || s.locked) return;
       const p = msg.plan, ok = p && Array.isArray(p.path) && p.path.length >= 1 && p.path.length <= 5;
       if (!ok) return stay(s), check();
-      s.plan = { i: p.i | 0, j: p.j | 0, path: p.path.map(q => [q[0] | 0, q[1] | 0]), ang: +p.ang || 0, torch: !!p.torch, throwAt: p.throwAt ? [p.throwAt[0] | 0, p.throwAt[1] | 0] : null, hide: !!p.hide, picked: true, knock: !!p.knock };
+      const pi = p.i | 0, pj = p.j | 0, ta = p.throwAt ? [p.throwAt[0] | 0, p.throwAt[1] | 0] : null, g = SIG[name];
+      // the TV only takes what the rules allow: no bottle through a wall, a signature only with a charge and in reach
+      const sig = p.sig && g && p.sig.t === g.t && s.charges > 0 && !s.ghost && (g.t === 'hush' || (Array.isArray(p.sig.at) && sigOk(name, pi, pj, p.sig.at[0] | 0, p.sig.at[1] | 0))) ? { t: g.t, at: g.t === 'hush' ? null : [p.sig.at[0] | 0, p.sig.at[1] | 0] } : null;
+      s.plan = { i: pi, j: pj, path: p.path.map(q => [q[0] | 0, q[1] | 0]), ang: +p.ang || 0, torch: !!p.torch, throwAt: ta && canThrow(pi, pj, ta[0], ta[1]) ? ta : null, hide: !!p.hide, picked: true, knock: !!p.knock, sig };
       s.locked = true; tone('sine', 660, 660, 0.25, 0.08); check();
     }
     net.onReveal = () => raw({ t: 'send', to: '*', msg: { t: 'reveal', round: G.round } });
@@ -406,7 +420,7 @@ window.NET = (() => {
     }
     net.sendPlan = () => {
       const s = G.surv[G.cur], p = s.plan;
-      lastPlan = { i: p.i, j: p.j, path: p.path, ang: p.ang, torch: p.torch, throwAt: p.throwAt, hide: p.hide, knock: p.knock };
+      lastPlan = { i: p.i, j: p.j, path: p.path, ang: p.ang, torch: p.torch, throwAt: p.throwAt, hide: p.hide, knock: p.knock, sig: p.sig || null };
       if (MODE === 'ws') {
         // the move is kept on this phone until the server says it has it, and sent again after any drop
         const p = { id: Math.random().toString(36).slice(2) + Date.now().toString(36), round: G.round, plan: lastPlan };

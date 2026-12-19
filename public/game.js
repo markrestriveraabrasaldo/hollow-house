@@ -76,6 +76,7 @@ const walk = (i, j) => i >= 0 && j >= 0 && i < COLS && j < ROWS && GRID.walk[j][
 function canGo(i, j, di, dj) {
   const ni = i + di, nj = j + dj;
   if (!walk(ni, nj)) return false;
+  if (typeof G !== 'undefined' && G && G.blocks && G.blocks.some(b => b.i === ni && b.j === nj)) return false;
   if (di === 1) return !GRID.blockR[j][i]; if (di === -1) return !GRID.blockR[j][ni];
   if (dj === 1) return !GRID.blockD[j][i]; return !GRID.blockD[nj][i];
 }
@@ -107,7 +108,8 @@ const TIPS = [
   'A hidden survivor is safe, as long as they got there quietly.',
   'A torch that is off shows you nothing, and hides nothing from the Stalker.',
   'Keys, bottles and hiding places only show where a torch is pointing.',
-  'Each survivor has one skill. Your skill is shown in the hint line above your buttons.',
+  'Each survivor has a skill and a special move. Every key found gives everyone a charge back.',
+  'A bottle never flies through a wall, but it does fly through an open doorway.',
   'A pounding heart means something is close to you.',
   'Ghosts can see creatures that are near them.',
   'Stand beside a fallen friend to bring them back.',
@@ -119,11 +121,38 @@ const TIPS = [
   'Everyone alive must be at the front door to leave.',
 ];
 const SKILL = {
-  Dad: ['THE LOOKOUT', 'You always know where the Listener is.'],
-  Mia: ['THE SNEAK', 'You can move two squares in silence.'],
-  Leo: ['THE RUNNER', 'You can move up to four squares.'],
-  Mom: ['THE MEDIC', 'You can revive a friend from three squares away.'],
+  Dad: ['THE LOOKOUT', 'You see any creature within three squares of you, even in the dark.'],
+  Mia: ['THE SNEAK', 'You move two squares in silence and start with two bottles.'],
+  Leo: ['THE RUNNER', 'You move up to four squares and pick up anything you pass.'],
+  Mom: ['THE KEEPER', 'You revive a friend from three squares away, torch already on.'],
 };
+// each survivor's signature move: used with a charge, and it changes the house (light, noise, a way through, the
+// team's footsteps), never one creature. Charges: 3 each in a game of 1 or 2, else 2; every key found gives one back.
+const SIG = {
+  Dad: { t: 'flare', name: 'FLARE', short: 'Flare', text: 'Light a 3 by 3 area for 2 rounds. Everyone sees what is in it.', cost: 'Bright, and a little loud', range: 4, sight: true },
+  Mia: { t: 'decoy', name: 'DECOY', short: 'Decoy', text: 'A ticking noise up to 6 squares away, even through walls.', cost: 'Loud, but far from you', range: 6, sight: false },
+  Leo: { t: 'slam', name: 'SLAM', short: 'Slam', text: 'Bar one square beside where you stop. Nothing gets through for 2 rounds.', cost: 'Loud bang', range: 1, sight: false },
+  Mom: { t: 'hush', name: 'HUSH', short: 'Hush', text: 'You and anyone within 2 squares move silently. Noise drops by 3.', cost: 'Silent', range: 0, sight: false },
+};
+const MAXCH = 3;
+const cellOf = (x, y) => [Math.round((x - OX) / T), Math.round((y - OY) / T)];
+// a bottle or flare flies in a straight line and never through a wall (an open doorway lets it into the next room)
+function inSight(i0, j0, i1, j1) {
+  const x0 = px(i0), y0 = py(j0), x1 = px(i1), y1 = py(j1), d = Math.hypot(x1 - x0, y1 - y0);
+  for (let r = 6; r < d - 6; r += 4) if (occ(x0 + (x1 - x0) / d * r, y0 + (y1 - y0) / d * r)) return false;
+  return true;
+}
+const canThrow = (i0, j0, i, j) => { const d = Math.hypot(i - i0, j - j0); return d >= 1 && d <= 4.3 && walk(i, j) && inSight(i0, j0, i, j); };
+// where a signature can go from the square you end on
+function sigOk(name, i0, j0, i, j) {
+  const g = SIG[name]; if (!g) return false;
+  if (g.t === 'hush') return true;
+  if (!walk(i, j)) return false;
+  const d = Math.abs(i - i0) + Math.abs(j - j0);
+  if (g.t === 'slam') return d === 1 && canGo(i0, j0, i - i0, j - j0);
+  if (g.t === 'flare') return Math.hypot(i - i0, j - j0) <= g.range + 0.3 && inSight(i0, j0, i, j);
+  return d >= 1 && Math.hypot(i - i0, j - j0) <= g.range + 0.3;
+}
 const quiet = s => (s.name === 'Mia' ? 2 : 1), range = s => (s.name === 'Leo' && !s.ghost ? 4 : 3);
 const tip = () => 'TIP  ' + TIPS[Math.random() * TIPS.length | 0];
 // ---------------------------------------------------------------- state
@@ -134,11 +163,11 @@ function newGame(names) {
   const starts = [[11, 10], [12, 10], [13, 10], [12, 11]], use = PEOPLE.map((p, n) => [...p, n]).filter(p => !names || names.includes(p[0]));
   G = {
     round: 1, phase: 'cover', cur: 0, mode: 'move', noise: 0, keys: 0, event: null, busy: false,
-    surv: use.map(([name, color, n]) => ({ name, color, i: starts[n][0], j: starts[n][1], x: px(starts[n][0]), y: py(starts[n][1]), ang: -Math.PI / 2, torch: true, alive: true, hidden: false, bottles: name === 'Mia' ? 1 : 0, plan: null, ghost: false, body: null, flick: Math.random() * 9 })),
+    surv: use.map(([name, color, n]) => ({ name, color, i: starts[n][0], j: starts[n][1], x: px(starts[n][0]), y: py(starts[n][1]), ang: -Math.PI / 2, torch: true, alive: true, hidden: false, bottles: name === 'Mia' ? 2 : 0, charges: use.length <= 2 ? 3 : 2, plan: null, ghost: false, body: null, flick: Math.random() * 9 })),
     doors, items: [...keys, { t: 'bottle', i: 12, j: 4 }, { t: 'bottle', i: 3, j: 10 }, { t: 'bottle', i: 20, j: 8 }, { t: 'bottle', i: 17, j: 11 }],
     lis: { i: 25, j: 5, x: px(25), y: py(5), rot: Math.PI, heard: null, show: 0 },
     sta: { i: 2, j: 2, x: px(2), y: py(2), rot: 0, show: 0, frozen: false },
-    rings: [], fx: [], flash: 0,
+    rings: [], fx: [], flash: 0, blocks: [], flares: [],
   };
   rollEvent(); hud();
 }
@@ -176,7 +205,8 @@ function sees(s, x, y) {
   for (let r = 8; r < d - 8; r += 5) if (occ(s.x + dx / d * r, s.y + dy / d * r)) return false;
   return true;
 }
-const litByAny = (x, y) => G.surv.some(s => sees(s, x, y));
+const inFlare = (x, y) => { const [i, j] = cellOf(x, y); return (G.flares || []).some(f => Math.abs(i - f.i) <= 1 && Math.abs(j - f.j) <= 1); };
+const litByAny = (x, y) => G.surv.some(s => sees(s, x, y)) || inFlare(x, y);
 
 // ---------------------------------------------------------------- planning (the phone, passed around)
 function cur() { return G.surv[G.cur]; }
@@ -191,13 +221,15 @@ function startTurn() {
 }
 function beginPlan() {
   const s = cur(); $('cover').style.display = 'none'; G.phase = 'plan'; G.mode = 'move';
-  s.plan = { i: s.i, j: s.j, path: [[s.i, s.j]], ang: s.ang, torch: s.torch, throwAt: null, hide: s.hidden, picked: true, knock: false }; if (s.ghost) s.plan.torch = false;
+  s.plan = { i: s.i, j: s.j, path: [[s.i, s.j]], ang: s.ang, torch: s.torch, throwAt: null, hide: s.hidden, picked: true, knock: false, sig: null }; if (s.ghost) s.plan.torch = false;
   s.reachB = bfs(s.i, s.j, range(s));
   camTo = { x: s.x, y: s.y, z: 2.4 }; MIA.x = s.x; MIA.y = s.y; PANW = 300;
+  if (window.PUI) return PUI.begin(s);
   say(s.ghost ? 'You are a ghost. Nothing can hurt you. Walk to find the creatures, then tell the others. KNOCK makes the Listener come to you.' : s.hidden ? 'You are hidden. Stay, or tap a square to come out.' : 'Tap a marked square to move, or lock in to stay where you are.', 99);
   buttons();
 }
 function buttons() {
+  if (window.PUI) return PUI.render();
   const s = G.phase === 'plan' ? cur() : null, p = s && s.plan, act = !!(p && p.picked);
   $('who').innerHTML = s ? `<span style="color:${s.color}">${s.name.toUpperCase()}</span><small>${p.picked ? (p.path.length - 1 > quiet(s) ? 'moving loudly' : p.path.length > 1 ? 'sneaking quietly' : 'staying put') : 'choose where to go'}</small><small>${s.ghost ? 'ghost' : 'bottles: ' + s.bottles}</small>` : G.phase === 'reveal' ? '<span>THE REVEAL</span><small>watch the house</small>' : '';
   for (const b of ['bAim', 'bTorch', 'bThrow', 'bHide', 'bBack', 'bLock']) $(b).disabled = !act;
@@ -217,7 +249,7 @@ function buttons() {
 function worldOf(e) { const r = cv.getBoundingClientRect(), sx = (e.clientX - r.left) / r.width * cv.width, sy = (e.clientY - r.top) / r.height * cv.height; return { x: (sx - cv.width / 2) / (cam.z * SCL) + cam.x, y: (sy - cv.height / 2) / (cam.z * SCL) + cam.y }; }
 let SCL = cv.width / 1280;
 function tap(e) {
-  if (G.phase !== 'plan') return;
+  if (window.PUI || G.phase !== 'plan') return;
   const s = cur(), p = s.plan, w = worldOf(e), i = Math.round((w.x - OX) / T), j = Math.round((w.y - OY) / T);
   if (G.mode === 'move') {
     if (!(key(i, j) in s.reachB.dist)) return;
@@ -290,7 +322,14 @@ async function reveal() {
   const noises = [];
   // 1. survivors move together
   const movers = G.surv.slice();
-  for (const s of movers) { const p = s.plan; s.loud = !s.ghost && p.path.length - 1 > quiet(s); s.hidden = false; s.torch = !s.ghost && p.torch; }
+  const sigOf = s => s.alive && !s.ghost && s.plan.sig && s.charges > 0 && SIG[s.name] && s.plan.sig.t === SIG[s.name].t ? s.plan.sig : null;
+  const hushers = movers.filter(s => sigOf(s) && sigOf(s).t === 'hush');
+  for (const s of movers) {
+    const p = s.plan; s.loud = !s.ghost && p.path.length - 1 > quiet(s); s.hidden = false; s.torch = !s.ghost && p.torch;
+    if (s.loud && hushers.some(m => Math.abs(m.plan.i - p.i) + Math.abs(m.plan.j - p.j) <= 2)) s.loud = false;
+  }
+  for (const m of hushers) { m.charges--; G.noise = Math.max(0, G.noise - 3); }
+  if (hushers.length) { say(hushers[0].name + ' hushes everyone near her. Not a sound.', 3); hud(); }
   const steps = Math.max(...movers.map(s => s.plan.path.length - 1), 0);
   for (let k = 1; k <= steps; k++) {
     await Promise.all(movers.map(async s => {
@@ -303,8 +342,9 @@ async function reveal() {
     if (s.ghost) continue;
     s.ang = s.plan.ang;
     if (s.loud) { noises.push({ i: s.i, j: s.j, v: 2, who: s.name }); ring(s.x, s.y); G.noise = Math.min(12, G.noise + 1); }
-    for (const it of G.items.filter(it => it.i === s.i && it.j === s.j)) {
-      if (it.t === 'key') { G.keys++; it.gone = true; tone('sine', 1320, 1320, 0.5, 0.25, s.x); tone('sine', 1980, 1980, 0.7, 0.18, s.x, 0.12); say(s.name + ' found a key in the ' + room(s.x, s.y) + '.', 3); await sleep(900); }
+    const over = s.name === 'Leo' ? s.plan.path : [[s.i, s.j]];
+    for (const it of G.items.filter(it => over.some(([a, b]) => it.i === a && it.j === b))) {
+      if (it.t === 'key') { G.keys++; it.gone = true; for (const q of G.surv) q.charges = Math.min(MAXCH, (q.charges || 0) + 1); tone('sine', 1320, 1320, 0.5, 0.25, s.x); tone('sine', 1980, 1980, 0.7, 0.18, s.x, 0.12); say(s.name + ' found a key in the ' + room(s.x, s.y) + '.', 3); await sleep(900); }
       else if (s.bottles < 2) { s.bottles++; it.gone = true; }
     }
     G.items = G.items.filter(it => !it.gone);
@@ -324,9 +364,28 @@ async function reveal() {
     ring(g.x, g.y, true); noises.push({ i: g.i, j: g.j, v: 4, who: 'knock' }); G.noise = Math.min(12, G.noise + 1);
     say(g.name + ' knocks in the ' + room(g.x, g.y) + '. The Listener heard it.', 4); hud(); await sleep(1700);
   }
+  // signature moves: they change the house, and the creatures react to the house
+  for (const s of movers) {
+    const g = sigOf(s); if (!g || g.t === 'hush' || !g.at || !sigOk(s.name, s.i, s.j, g.at[0], g.at[1])) continue;
+    const [ti, tj] = g.at, tx = px(ti), ty = py(tj); s.charges--;
+    if (g.t === 'flare') {
+      G.flares.push({ i: ti, j: tj, left: 2 }); tone('sawtooth', 180, 900, 0.5, 0.12, tx); hiss(0.6, 0.25, 2400, 'highpass', tx);
+      ring(tx, ty); noises.push({ i: ti, j: tj, v: 3, who: 'flare' }); G.noise = Math.min(12, G.noise + 1);
+      say(s.name + ' lights a flare in the ' + room(tx, ty) + '.', 3);
+    } else if (g.t === 'decoy') {
+      for (const at of [0, 0.3, 0.6, 0.9]) tone('square', 1500, 1500, 0.05, 0.12, tx, at);
+      ring(tx, ty, true); noises.push({ i: ti, j: tj, v: 6, who: 'decoy' }); G.noise = Math.min(12, G.noise + 1);
+      say('Something starts ticking in the ' + room(tx, ty) + '.', 3);
+    } else if (g.t === 'slam') {
+      G.blocks.push({ i: ti, j: tj, left: 2 }); tone('sine', 110, 40, 0.3, 1.0, tx); hiss(0.12, 0.9, 400, 'lowpass', tx);
+      ring(s.x, s.y, true); noises.push({ i: s.i, j: s.j, v: 3, who: 'slam' }); G.noise = Math.min(12, G.noise + 1);
+      say(s.name + ' slams a barricade into place. Nothing gets through.', 3);
+    }
+    hud(); await sleep(1500);
+  }
   // 2. hiding and throwing
   for (const s of movers) if (s.alive && s.plan.hide && HIDES[key(s.i, s.j)]) { s.hidden = true; s.torch = false; }
-  for (const s of movers) if (s.alive && s.plan.throwAt && s.bottles > 0 && !s.hidden) {
+  for (const s of movers) if (s.alive && s.plan.throwAt && s.bottles > 0 && !s.hidden && canThrow(s.i, s.j, s.plan.throwAt[0], s.plan.throwAt[1])) {
     s.bottles--; const [ti, tj] = s.plan.throwAt, fx = { x: s.x, y: s.y, x0: s.x, y0: s.y, x1: px(ti), y1: py(tj), t: 0 }; G.fx.push(fx);
     hiss(0.35, 0.1, 1200, 'bandpass', s.x, 0, 2); await sleep(420); G.fx = G.fx.filter(f => f !== fx);
     sfx.smash(px(ti)); ring(px(ti), py(tj), true); noises.push({ i: ti, j: tj, v: 5, who: 'glass' }); G.noise = Math.min(12, G.noise + 2);
@@ -370,6 +429,8 @@ async function reveal() {
   if (!left.length) return finish('NO ONE GOT OUT', 'The house keeps you all. You lasted ' + G.round + ' rounds.');
   if (G.keys >= 2 && left.every(inExit)) return finish(left.length === G.surv.length ? 'EVERYONE GOT OUT' : left.length + ' OF ' + G.surv.length + ' GOT OUT', 'The door gave way on round ' + G.round + '.');
   if (G.keys >= 2) say('You have both keys. Get everyone to the front door.', 4);
+  for (const f of G.flares) f.left--; for (const b of G.blocks) b.left--;
+  G.flares = G.flares.filter(f => f.left > 0); G.blocks = G.blocks.filter(b => b.left > 0);
   G.noise = Math.max(0, G.noise - 1); G.round++; G.cur = 0; rollEvent(); hud();
   await sleep(1200); startTurn();
 }
@@ -417,7 +478,10 @@ function draw(dt) {
     const g = dx.createRadialGradient(s.x, s.y, 6, s.x, s.y, reach()); g.addColorStop(0, `rgba(0,0,0,${fl})`); g.addColorStop(0.55, `rgba(0,0,0,${fl * 0.8})`); g.addColorStop(1, 'rgba(0,0,0,0)');
     dx.fillStyle = g; poly(dx, pts); dx.fill(); cones.push({ s, pts, fl });
   }
+  for (const f of G.flares) { const x = px(f.i), y = py(f.j), g = dx.createRadialGradient(x, y, 10, x, y, T * 2.2); g.addColorStop(0, 'rgba(0,0,0,0.95)'); g.addColorStop(0.6, 'rgba(0,0,0,0.8)'); g.addColorStop(1, 'rgba(0,0,0,0)'); dx.fillStyle = g; dx.fillRect(x - T * 2.2, y - T * 2.2, T * 4.4, T * 4.4); }
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(dark, 0, 0, cv.width, cv.height); world(ctx);
+  for (const f of G.flares) { const x = px(f.i), y = py(f.j); ctx.save(); ctx.beginPath(); ctx.rect(x - T * 1.5, y - T * 1.5, T * 3, T * 3); ctx.clip(); monsters(); ctx.restore(); ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(x, y, 4, x, y, T * 2); g.addColorStop(0, 'rgba(255,120,80,0.28)'); g.addColorStop(1, 'rgba(255,120,80,0)'); ctx.fillStyle = g; ctx.fillRect(x - T * 2, y - T * 2, T * 4, T * 4); ctx.globalCompositeOperation = 'source-over'; }
+  for (const b of G.blocks) { const x = px(b.i), y = py(b.j); ctx.save(); ctx.translate(x, y); ctx.strokeStyle = '#6b4a2a'; ctx.lineWidth = 6; ctx.lineCap = 'round'; for (const a of [0.6, -0.6]) { ctx.save(); ctx.rotate(a); ctx.beginPath(); ctx.moveTo(-16, 0); ctx.lineTo(16, 0); ctx.stroke(); ctx.restore(); } ctx.restore(); }
   // creatures only exist on screen where a beam touches them (or for a moment after they take someone)
   for (const c of cones) { ctx.save(); poly(ctx, c.pts); ctx.clip(); ctx.globalAlpha = Math.min(1, c.fl); monsters(); const f = ctx.createRadialGradient(c.s.x, c.s.y, reach() * 0.45, c.s.x, c.s.y, reach()); f.addColorStop(0, 'rgba(2,4,6,0)'); f.addColorStop(1, 'rgba(2,4,6,0.6)'); ctx.globalAlpha = 1; ctx.fillStyle = f; ctx.fillRect(c.s.x - 400, c.s.y - 400, 800, 800); ctx.restore(); }
   for (const m of [G.lis, G.sta]) if (m.show > 0) { m.show -= dt; ctx.save(); ctx.globalAlpha = Math.min(1, m.show); sprite(m === G.lis ? img.listener : img.stalker, m.x, m.y, m.rot, m === G.lis ? 100 : 84); ctx.restore(); }
@@ -433,7 +497,7 @@ function draw(dt) {
       ctx.stroke(); lab(taken ? 'TAKEN' : 'HIDE', x, y + r + (plan ? 9 : 14), 'rgba(79,179,189,0.95)');
     }
     for (const it of G.items) {
-      const x = px(it.i), y = py(it.j), near = s => s.alive && Math.hypot(s.x - x, s.y - y) < 44, lit = plan ? (sees(me, x, y) || near(me)) : G.surv.some(s => sees(s, x, y) || near(s));
+      const x = px(it.i), y = py(it.j), near = s => s.alive && Math.hypot(s.x - x, s.y - y) < 44, lit = inFlare(x, y) || (plan ? (sees(me, x, y) || near(me)) : G.surv.some(s => sees(s, x, y) || near(s)));
       if (!lit) continue;
       ctx.save(); ctx.translate(x, y); ctx.scale(sc, sc); ctx.globalAlpha = lit ? 1 : 0.7;
       const col = it.t === 'key' ? '226,192,99' : '132,196,120';
@@ -455,10 +519,12 @@ function draw(dt) {
     }
     // a ghost sees creatures that are near it; the Lookout always knows where the Listener is
     if (plan && me.ghost) for (const m of [G.lis, G.sta]) if (Math.hypot(m.x - me.x, m.y - me.y) < 170) { ctx.save(); ctx.globalAlpha = 0.85; sprite(m === G.lis ? img.listener : img.stalker, m.x, m.y, m.rot, m === G.lis ? 100 : 84); ctx.restore(); }
-    if (plan && me.alive && me.name === 'Dad') { const L = G.lis; ctx.strokeStyle = `rgba(217,85,58,${0.5 + 0.4 * pulse})`; ctx.lineWidth = 1.5; for (const r of [9, 16 + pulse * 5]) { ctx.beginPath(); ctx.arc(L.x, L.y, r, 0, 7); ctx.stroke(); } lab('LISTENER', L.x, L.y + 32, 'rgba(217,85,58,0.95)'); }
+    // the Lookout sees any creature within three squares, even in the dark
+    if (plan && me.alive && me.name === 'Dad') for (const m of [G.lis, G.sta]) if (Math.hypot(m.x - me.x, m.y - me.y) < T * 3.3) { ctx.save(); ctx.globalAlpha = 0.85; sprite(m === G.lis ? img.listener : img.stalker, m.x, m.y, m.rot, m === G.lis ? 100 : 84); ctx.restore(); ctx.strokeStyle = `rgba(217,85,58,${0.5 + 0.4 * pulse})`; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(m.x, m.y, 22 + pulse * 4, 0, 7); ctx.stroke(); }
   }
   // planning marks
-  if (plan) {
+  if (plan && window.PUI) PUI.marks(ctx, me, tclock);
+  else if (plan) {
     const p = me.plan, b = me.reachB;
     if (G.mode === 'move') for (const k in b.dist) { const [i, j] = k.split(',').map(Number), d = b.dist[k], q = me.ghost || d <= quiet(me); ctx.fillStyle = q ? 'rgba(214,207,186,0.75)' : 'rgba(215,154,58,0.8)'; ctx.beginPath(); ctx.arc(px(i), py(j), q ? 4 : 5.5, 0, 7); ctx.fill(); }
     if (p.picked) {
