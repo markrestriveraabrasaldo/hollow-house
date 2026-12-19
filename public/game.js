@@ -46,7 +46,7 @@ const TIPS = [
   'A hidden survivor is safe, as long as they got there quietly.',
   'A torch that is off shows you nothing, and hides nothing from the Stalker.',
   'Keys, bottles and hiding places only show where a torch is pointing.',
-  'Each survivor has one skill. It is on the pass-the-phone screen.',
+  'Each survivor has one skill. Your skill is shown in the hint line above your buttons.',
   'A pounding heart means something is close to you.',
   'Ghosts can see creatures that are near them.',
   'Stand beside a fallen friend to bring them back.',
