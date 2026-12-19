@@ -25,13 +25,14 @@ const RANGE = 300, SPREAD = 0.5;
 // a closed one is painted back from house_walls.jpg and blocked in the grid and the light map.
 const DOORWAYS = [
   { name: 'kitchen to bedroom', box: [850, 260, 23, 34], walk: [19, 4], r: [[18, 4], [19, 4]] },
-  { name: 'study to front hall', box: [390, 540, 21, 34], walk: [7, 11], r: [[6, 11], [7, 11]] },
   { name: 'front hall to bathroom', box: [760, 500, 21, 34], r: [[16, 10]] },
-  { name: 'bathroom to storeroom', box: [968, 500, 22, 34], walk: [22, 10], r: [[21, 10], [22, 10]] },
   { name: 'living room to hallway', box: [133, 362, 34, 28], d: [[1, 6]] },
   { name: 'kitchen to hallway', box: [533, 364, 34, 19], d: [[11, 6]] },
   { name: 'bedroom to hallway', box: [1133, 364, 34, 19], d: [[26, 6]] },
+  { name: 'living room to kitchen, lower', box: [511, 300, 21, 34], walk: [10, 5], r: [[9, 5], [10, 5]] },
+  { name: 'kitchen to bedroom, upper', box: [850, 180, 23, 34], walk: [19, 2], r: [[18, 2], [19, 2]] },
 ];
+// always open, so the study and the storeroom always have a second way out: study to front hall, bathroom to storeroom
 const BASE = JSON.parse(JSON.stringify({ walk: GRID.walk, blockR: GRID.blockR, blockD: GRID.blockD }));
 const OCCA = new Uint8Array(OCC_W * OCC_H);
 let closedDoors = [];
@@ -55,11 +56,12 @@ function worstTrap() {
   let worst = 0; for (const [i, j] of cells) if (!(i === 12 && j === 10)) worst = Math.max(worst, all - 1 - reach(key(i, j)));
   return worst;
 }
-// four or five doorways a game, redrawn until no room of more than a few squares hangs off a single square
+// three to five of the seven a game, redrawn until no group of more than a few squares hangs off a single square:
+// every room keeps at least two ways out
 function pickDoors() {
   for (let tries = 0; tries < 200; tries++) {
-    const n = Math.random() < 0.5 ? 4 : 5, open = DOORWAYS.map((_, k) => k).sort(() => Math.random() - 0.5).slice(0, n).sort((a, b) => a - b);
-    applyDoors(open); if (worstTrap() <= 24) return open;
+    const n = 3 + (Math.random() * 3 | 0), open = DOORWAYS.map((_, k) => k).sort(() => Math.random() - 0.5).slice(0, n).sort((a, b) => a - b);
+    applyDoors(open); if (worstTrap() <= 3) return open;
   }
   const all = DOORWAYS.map((_, k) => k); applyDoors(all); return all;
 }
