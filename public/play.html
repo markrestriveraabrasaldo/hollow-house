@@ -114,7 +114,15 @@
     body { flex-direction: row; align-items: flex-start; justify-content: center; }
     #wrap { width: min(56vw, calc(100dvh * 1.125)) !important; max-width: none; margin: 0; }
     #act { width: auto !important; flex: 1 1 0; max-width: 460px; max-height: 100dvh; overflow-y: auto; }
-    #actHead { padding-right: 84px; }
+    #actHead { padding-right: 84px; min-height: 46px; align-items: center; }
+    #hud h1 { font-size: 13px; letter-spacing: 1.5px; }
+    #act { padding-top: 4px; gap: 6px; }
+    #planLine { font-size: 12px; padding: 6px 8px; min-height: 0; }
+    #bHold { min-height: 44px; }
+  }
+  @media (orientation: landscape) and (max-height: 430px) {
+    .card { min-height: 44px; }
+    .card span { display: none; }
     #legend, #help, #layers { display: none !important; }
     .card { min-height: 56px; padding: 6px 8px; }
     .card span { font-size: 11px; }

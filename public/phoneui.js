@@ -141,7 +141,16 @@ window.PUI = (() => {
     here.textContent = mode === 'target' ? (p.card === 'throw' ? 'TAP WHERE THE BOTTLE LANDS' : 'TAP A GLOWING SQUARE') : 'YOU ARE IN THE ' + room(s.x, s.y).toUpperCase();
     here.className = mode === 'target' ? 'aim' : '';
     $('who').innerHTML = '';
+    requestAnimationFrame(fit);
   }
+  // the map takes whatever height the panel leaves, so LOCK IN is always on screen without scrolling
+  function fit() {
+    const w = $('wrap');
+    if (!G || G.phase !== 'plan' || innerWidth > innerHeight) { w.style.removeProperty('width'); return; }
+    const free = innerHeight - box.offsetHeight - 6;
+    w.style.setProperty('width', Math.round(Math.min(innerWidth, 560, Math.max(200, free * 720 / 640))) + 'px', 'important');
+  }
+  addEventListener('resize', () => requestAnimationFrame(fit));
   $('torchSw').onclick = () => { const p = plan(); p.torch = !p.torch; render(); };
   // hold to lock in, so a stray tap never sends a half-made plan; a keyboard press locks at once
   let holdT = null;
