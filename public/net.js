@@ -163,9 +163,14 @@ window.NET = (() => {
 
   // ================================================================ TV
   if (role === 'tv') {
-    let joinUrl = '';
+    let joinUrl = '', order = [];
+    // Like Manila Tycoon: the first player to join is the host, and the host starts the game from their phone.
+    // If the host leaves, the next one to have joined takes over.
+    const host = () => { order = order.filter(n => players.includes(n)); for (const n of players) if (!order.includes(n)) order.push(n); return order[0] || null; };
     const lobby = () => {
       if (G && G.phase !== 'title' && G.phase !== 'end') return;
+      const h = host();
+      raw({ t: 'send', to: '*', msg: { t: 'lobby', players: players.slice(), host: h, end: !!(G && G.phase === 'end') } });
       const list = ['Dad', 'Mia', 'Leo', 'Mom'].map(n => {
         const p = PEOPLE.find(q => q[0] === n), on = players.includes(n);
         return `<span class="seat" style="color:${on ? p[1] : '#4a4740'};border-color:${on ? p[1] : '#2a2824'}">${n.toUpperCase()}${on ? '' : ' · empty'}</span>`;
@@ -174,9 +179,9 @@ window.NET = (() => {
       const how = MODE === 'room' ? `<span class="join"><img class="qr" alt="QR code that opens this page" src="join-qr.svg"><span>Scan with your phone to join.<br>Or open this page and tap <b>JOIN A GAME</b>.<br>Code <b class="code">${code || '····'}</b></span></span>`
         : `<span class="join">${qr}<span>Scan with your phone, or open<br><b>${joinUrl ? joinUrl.replace(/^https?:\/\//, '').replace(/\?.*/, '') : '…'}</b><br>and enter the code <b class="code">${code || '····'}</b></span></span>`;
       $('ctext').innerHTML = (G && G.phase === 'end' ? `<span class="endtext">${net.endText || ''}</span><br><br>` : 'Find three keys and bring everyone back to the front door. Everyone plans in secret on their phone, then the house answers.<br><br>') +
-        how + `<span class="seats">${list}</span>`;
-      $('go').style.display = players.length ? '' : 'none';
-      $('go').textContent = G && G.phase === 'end' ? 'PLAY AGAIN' : 'START WITH ' + players.length + (players.length === 1 ? ' PLAYER' : ' PLAYERS');
+        how + `<span class="seats">${list}</span>` +
+        `<span class="starter">${h ? `<b style="color:${PEOPLE.find(q => q[0] === h)[1]}">${h.toUpperCase()}</b> ${G && G.phase === 'end' ? 'starts the next game' : 'starts the game'} on their phone when everyone has joined.` : 'The first player to join starts the game on their phone.'}</span>`;
+      $('go').style.display = 'none'; // the game starts from the host's phone, not from the TV
     };
     net.lobby = lobby;
     net.on = m => {
@@ -193,7 +198,11 @@ window.NET = (() => {
       else if (m.t === 'joined' || m.t === 'left') {
         players = m.players; lobby(); status();
         if (m.t === 'joined' && G && G.phase === 'waiting') sendTo(m.name);
-      } else if (m.t === 'from') onPlan(m.name, m.msg);
+      } else if (m.t === 'from') {
+        // the host's phone pressed START (or PLAY AGAIN)
+        if (m.msg && m.msg.t === 'start') { if (m.name === host() && (!G || G.phase === 'title' || G.phase === 'end') && players.length) { newGame(players.slice()); net.tvTurn(); } return; }
+        onPlan(m.name, m.msg);
+      }
       else if (m.t === 'replaced') cover('THIS TV WAS REPLACED', 'The game was opened on another screen.', null);
     };
     net.online = up => { $('net').textContent = up ? '' : 'Reconnecting…'; };
@@ -259,6 +268,7 @@ window.NET = (() => {
   // ================================================================ phone
   if (role === 'phone') {
     const pending = () => { try { return JSON.parse(sessionStorage.hhPending || 'null'); } catch (e) { return null; } };
+    let lobbyInfo = null, lastEnd = null;
     let planRound = 0, name = store.hhName || null, lockedRound = +(sessionStorage.hhLocked || 0), lastPlan = null;
     code = (new URLSearchParams(location.search).get('room') || store.hhCode || '').toUpperCase();
     const pick = taken => {
@@ -290,12 +300,13 @@ window.NET = (() => {
         const p = pending(); if (p && p.id === m.id) sessionStorage.removeItem('hhPending');
       } else if (m.t === 'hostback') {
         $('net').textContent = '';
+      } else if (m.t === 'lobby') {
+        lobbyInfo = m; if (name && G && (G.phase === 'title' || G.phase === 'end')) waitCover();
       } else if (m.t === 'welcome') {
         const pm = pending(); if (pm && MODE === 'ws') raw(Object.assign({ t: 'move' }, pm));
         store.hhName = name; store.hhCode = code; $('who').innerHTML = '';
         const p = PEOPLE.find(q => q[0] === name);
-        if (G.phase === 'title' || G.phase === 'end') cover('YOU ARE ' + name.toUpperCase(), SKILL[name][0] + '. ' + SKILL[name][1] + '<br><br>Waiting for the TV to start.<br><button id="change" class="ghost small">CHANGE SURVIVOR</button>', null, p[1]);
-        const ch = $('change'); if (ch) ch.onclick = () => { store.removeItem('hhName'); location.reload(); };
+        if (G.phase === 'title' || G.phase === 'end') waitCover();
       } else if (m.t === 'beat') {
         if (name && lockedRound === m.round && !m.locked.includes(name) && lastPlan && m.phase === 'waiting') raw({ t: 'up', msg: { t: 'plan', round: m.round, plan: lastPlan } });
         if (name && code && !m.taken.includes(name)) raw({ t: 'join', code, name, id: myId });
@@ -318,7 +329,7 @@ window.NET = (() => {
       } else if (m.t === 'reveal') {
         if (G) G.phase = 'locked'; cover('WATCH THE TV', 'Everyone has chosen. See what the house does.', null);
       } else if (m.t === 'end') {
-        G.phase = 'end'; planRound = 0; lockedRound = 0; sessionStorage.hhLocked = 0; cover(m.title, m.text + '<br><br>Waiting for the TV to start again.', null);
+        G.phase = 'end'; planRound = 0; lockedRound = 0; sessionStorage.hhLocked = 0; lastEnd = m; waitCover();
       } else if (m.t === 'hostgone') {
         $('net').textContent = 'The TV disconnected. Waiting for it to come back…';
       } else if (m.t === 'replaced') {
@@ -331,7 +342,29 @@ window.NET = (() => {
       const s = G.surv[G.cur];
       cover('LOCKED IN', 'You chose your move. Wait for the others, then watch the TV.', null, s.color);
     };
-    net.go = () => { if (G.phase === 'cover') { document.body.classList.remove('idle'); beginPlan(); return true; } return true; };
+    net.go = () => {
+      if (G.phase === 'cover') { document.body.classList.remove('idle'); beginPlan(); return true; }
+      if ((G.phase === 'title' || G.phase === 'end') && name && lobbyInfo && lobbyInfo.host === name) {
+        raw({ t: 'up', msg: { t: 'start' } }); $('go').disabled = true; $('ctext').insertAdjacentHTML('beforeend', '<br><br>Starting…');
+        setTimeout(() => { $('go').disabled = false; }, 4000);
+      }
+      return true;
+    };
+    // before a game, and after one: who you are, who has joined, and who starts the game (the host, on their phone)
+    function waitCover() {
+      if (!name) return;
+      const p = PEOPLE.find(q => q[0] === name), L = lobbyInfo, n = L ? L.players.length : 0;
+      const isHost = L && L.host === name, hostColor = L && L.host ? PEOPLE.find(q => q[0] === L.host)[1] : '';
+      const who = L ? L.players.map(q => q === name ? 'you' : q).join(', ') : '';
+      const top = lastEnd && G.phase === 'end' ? lastEnd.text + '<br><br>' : SKILL[name][0] + '. ' + SKILL[name][1] + '<br><br>';
+      const info = !L || !L.host ? 'Waiting for the TV.' : isHost
+        ? `You are the host. Joined so far: ${who}.<br>${G.phase === 'end' ? 'Press PLAY AGAIN when everyone is ready.' : 'Press start when everyone has joined.'}`
+        : `Joined so far: ${who}.<br>Waiting for <b style="color:${hostColor}">${L.host.toUpperCase()}</b> to start the game on their phone.`;
+      cover(lastEnd && G.phase === 'end' ? lastEnd.title : 'YOU ARE ' + name.toUpperCase(), top + info + (G.phase === 'end' ? '' : '<br><button id="change" class="ghost small">CHANGE SURVIVOR</button>'),
+        isHost ? (G.phase === 'end' ? 'PLAY AGAIN' : 'START WITH ' + n + (n === 1 ? ' PLAYER' : ' PLAYERS')) : null, lastEnd && G.phase === 'end' ? '#d6cfba' : p[1]);
+      $('go').disabled = false;
+      const ch = $('change'); if (ch) ch.onclick = () => { store.removeItem('hhName'); location.reload(); };
+    }
     net.sendPlan = () => {
       const s = G.surv[G.cur], p = s.plan;
       lastPlan = { i: p.i, j: p.j, path: p.path, ang: p.ang, torch: p.torch, throwAt: p.throwAt, hide: p.hide, knock: p.knock };
