@@ -82,7 +82,7 @@ function newGame(names) {
 }
 function rollEvent() {
   const r = Math.random();
-  G.event = G.round === 1 ? null : r < 0.3 ? { t: 'flicker', text: 'The torches are dying. Every beam is short this round.' } : r < 0.55 ? { t: 'slam', text: 'Somewhere a door will slam. It will be heard.' } : null;
+  G.event = G.round === 1 ? null : r < 0.3 ? { t: 'flicker', text: 'The torches are dying. Every beam is short this round.' } : r < 0.55 ? { t: 'slam', door: Math.random() * DOORS.length | 0, text: 'Somewhere a door will slam. It will be heard.' } : null;
   $('event').innerHTML = G.event ? '<b>THIS ROUND</b> ' + G.event.text : '';
 }
 function hud() {
@@ -257,7 +257,7 @@ async function reveal() {
     say('Glass breaks in the ' + room(px(ti), py(tj)) + '.', 3); hud(); await sleep(1500);
   }
   if (G.event && G.event.t === 'slam') {
-    const d = DOORS[Math.random() * DOORS.length | 0]; tone('sine', 120, 38, 0.3, 1.0, px(d[0])); hiss(0.12, 0.9, 400, 'lowpass', px(d[0])); ring(px(d[0]), py(d[1]), true);
+    const d = DOORS[G.event.door ?? (Math.random() * DOORS.length | 0)]; tone('sine', 120, 38, 0.3, 1.0, px(d[0])); hiss(0.12, 0.9, 400, 'lowpass', px(d[0])); ring(px(d[0]), py(d[1]), true);
     noises.push({ i: d[0], j: d[1], v: 3, who: 'door' }); G.noise = Math.min(12, G.noise + 1); say('A door slams near the ' + room(px(d[0]), py(d[1]) - 20) + '.', 3); hud(); await sleep(1300);
   }
   // 3. the Listener goes to the loudest thing it heard
