@@ -60,7 +60,8 @@
   .pick:disabled { opacity: 0.25; }
   #code { font: 30px 'Special Elite', serif; letter-spacing: 0.3em; width: 6.2em; text-align: center; background: transparent; color: #d6cfba; border: 0; border-bottom: 2px solid #6d685c; outline: none; padding: 4px; }
   .skill { display: block; margin-top: 16px; min-height: 3em; }
-  #wrap { width: 100vw !important; max-width: 560px; }
+  /* the map and the panel fit one screen: the map shrinks on short phones so LOCK IN is never below the fold */
+  #wrap { width: min(100vw, 560px, max(230px, calc((100dvh - 352px) * 1.125))) !important; max-width: 560px; }
   #bar, #legend, #layers, #help { width: 100vw !important; max-width: 560px; }
   #bar button { flex: 1 1 28%; padding: 12px 6px; }
   #bMute, #layers { display: none !important; }
@@ -71,7 +72,7 @@
   html.resuming #cover { display: flex !important; }
   /* the new phone screen: map, then cards, a plan line and a hold to lock in */
   #act { width: 100vw; max-width: 560px; box-sizing: border-box; padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 8px; }
-  #actHead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  #actHead { display: flex; justify-content: space-between; align-items: baseline; gap: 2px 8px; flex-wrap: wrap; }
   #actQ { font: 400 17px 'Special Elite', monospace; letter-spacing: 1.5px; color: #ece6da; white-space: nowrap; }
   #actInfo { font-size: 10.5px; letter-spacing: 0.04em; color: #a39d8a; white-space: nowrap; }
   #cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
@@ -95,6 +96,29 @@
   #here.aim { background: rgba(20,70,64,0.9); }
   #mini { position: absolute; right: 8px; top: 64px; width: 96px; height: 54px; border: 1.5px solid rgba(236,230,218,0.7); border-radius: 4px; pointer-events: none; }
   #event { top: auto; bottom: 34px; }
+  @media (max-height: 760px) and (orientation: portrait) {
+    #act { gap: 6px; padding-top: 6px; }
+    .card { min-height: 60px; padding: 6px 8px; }
+    .card span { font-size: 11px; }
+    #planLine { font-size: 12px; min-height: 2.4em; padding: 6px 8px; }
+    #bHold { min-height: 46px; }
+  }
+  @media (max-height: 640px) and (orientation: portrait) {
+    .card { min-height: 46px; }
+    .card span { display: none; }
+    #wrap { width: min(100vw, max(230px, calc((100dvh - 296px) * 1.125))) !important; }
+    #hud h1 { font-size: 13px; letter-spacing: 1.5px; }
+  }
+  /* sideways: map on the left, the panel on the right */
+  @media (orientation: landscape) and (max-height: 560px) {
+    body { flex-direction: row; align-items: flex-start; justify-content: center; }
+    #wrap { width: min(56vw, calc(100dvh * 1.125)) !important; max-width: none; margin: 0; }
+    #act { width: auto !important; flex: 1 1 0; max-width: 460px; max-height: 100dvh; overflow-y: auto; }
+    #actHead { padding-right: 84px; }
+    #legend, #help, #layers { display: none !important; }
+    .card { min-height: 56px; padding: 6px 8px; }
+    .card span { font-size: 11px; }
+  }
   html.resuming #cover::after { content: 'Reconnecting to the game\2026'; font: 400 clamp(18px, 4vh, 40px) 'Special Elite', monospace; letter-spacing: 3px; color: #a39d8a; }
 </style>
 </head>

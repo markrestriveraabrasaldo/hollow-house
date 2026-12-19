@@ -27,6 +27,7 @@ window.PUI = (() => {
   // ---------------------------------------------------------------- planning
   function begin(s) {
     mode = 'move';
+    camTo.y = s.y - 32; // a little room above you for the title and the room name
     const p = s.plan; p.chosen = false; p.card = 'move';
     if (s.hidden) { p.hide = true; p.card = 'hide'; p.chosen = true; }
     render();
