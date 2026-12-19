@@ -56,12 +56,35 @@
   .endtext { color: #d6cfba; }
   .small { font-size: 12px; padding: 6px 10px; margin-top: 10px; }
   #bar { display: none !important; }
+  /* the TV fills the whole screen: the house is 16:9, like the TV */
+  html, body { height: 100%; overflow: hidden; }
+  body { justify-content: center; }
+  #wrap { width: min(100vw, 100vh * 16 / 9) !important; }
+  #layers, #help { display: none !important; }
+  #legend { position: fixed; left: 0; right: 0; bottom: 0; width: auto !important; justify-content: center; padding: 6px 12px; background: linear-gradient(transparent, rgba(0,0,0,0.75)); pointer-events: none; }
+  #full { position: fixed; top: 10px; right: 12px; z-index: 60; font-size: 12px; padding: 6px 10px; opacity: 0.55; }
+  #full:hover, #full:focus-visible { opacity: 1; }
+  /* bigger text, readable from the sofa */
+  #hud { padding: 1.2vh 1.4vh; }
+  #hud h1 { font-size: clamp(16px, 3vh, 40px); }
+  #round, #keys { font-size: clamp(12px, 2vh, 26px); }
+  #event { top: clamp(40px, 9vh, 110px); font-size: clamp(12px, 2vh, 26px); }
+  #whisper { font-size: clamp(16px, 3.2vh, 42px); bottom: 4.5vh; }
+  #status { font-size: clamp(14px, 2vh, 26px); bottom: auto; top: 2vh; left: 20%; right: 20%; }
+  #cover h2 { font-size: clamp(28px, 7vh, 90px); }
+  #cover p { font-size: clamp(14px, 2.3vh, 30px); max-width: 44em; }
+  #cover button, #status button { font-size: clamp(14px, 2.2vh, 28px); }
+  .qr { width: 26vh !important; height: 26vh !important; }
+  .seat { font-size: clamp(13px, 2vh, 26px); }
+  #legend { font-size: clamp(11px, 1.5vh, 18px); }
+  :fullscreen #full { opacity: 0; } :fullscreen #full:hover, :fullscreen #full:focus-visible { opacity: 0.8; }
 </style>
 </head>
 <body>
 <div id="net" role="status"></div>
+<button id="full" class="ghost" type="button" hidden>FULL SCREEN</button>
 <div id="wrap">
-  <canvas id="c" width="1080" height="810" aria-label="Top-down view of the house"></canvas>
+  <canvas id="c" width="1600" height="900" aria-label="Top-down view of the house"></canvas>
   <div id="hud" class="sh">
     <div><h1>HOLLOW HOUSE</h1><span id="round">ROUND 1</span></div>
     <div style="text-align: right"><div id="keys">KEYS <b>0</b> / 3</div><div id="noise" aria-label="Noise meter"></div></div>
@@ -117,6 +140,17 @@
 <script src="map.js"></script>
 <script src="audio.js"></script>
 <script>window.ROLE = "tv";</script>
+<script>
+// full screen like Manila Tycoon: on START GAME, and from the corner button. Browsers only allow it after a click.
+(function () {
+  const b = document.getElementById('full'), can = document.documentElement.requestFullscreen && document.fullscreenEnabled !== false;
+  if (!can) return;
+  const sync = () => { b.textContent = document.fullscreenElement ? 'EXIT FULL SCREEN' : 'FULL SCREEN'; };
+  window.goFull = () => { if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {}); };
+  b.hidden = false; sync(); document.addEventListener('fullscreenchange', sync);
+  b.onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); };
+})();
+</script>
 <script src="net.js"></script>
 <script src="game.js"></script>
 </body>

@@ -187,7 +187,7 @@ window.NET = (() => {
     let opened = false;
     const started = () => { if (opened) return; opened = true; connect(() => raw({ t: 'host', code: sessionStorage.hhRoom })); };
     net.go = () => {
-      if (!opened) { started(); $('go').style.display = 'none'; $('ctext').textContent = 'Opening the game…'; return true; }
+      if (!opened) { if (window.goFull) goFull(); started(); $('go').style.display = 'none'; $('ctext').textContent = 'Opening the game…'; return true; }
       if (G.phase === 'title' || G.phase === 'end') {
         if (!players.length) return true;
         newGame(players.slice()); net.tvTurn();
