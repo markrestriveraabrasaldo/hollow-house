@@ -185,6 +185,20 @@ $('bBack').onclick = () => { const s = cur(); s.plan.picked = false; G.mode = 'm
 $('bLock').onclick = () => { if (window.NET && NET.role === 'phone') return NET.sendPlan(); G.cur++; say('', 0.1); startTurn(); };
 for (const c of document.querySelectorAll('#layers input')) c.onchange = () => { LAYER[c.dataset.l] = c.checked; applyLayers(); };
 $('bMute').onclick = () => { muted = !muted; $('bMute').textContent = muted ? 'SOUND OFF' : 'SOUND ON'; if (master) master.gain.value = muted ? 0 : 1; };
+// Browsers keep a page silent until someone taps it, and that starts over on every reload. A game that picks
+// itself back up after a reload has had no tap yet, so the first tap, click or remote button anywhere brings the sound back.
+const soundOn = () => {
+  audioInit(); if (!AC) return;
+  if (AC.state === 'suspended') AC.resume().catch(() => {});
+  loadBreaths();
+};
+for (const ev of ['pointerdown', 'keydown', 'touchend']) addEventListener(ev, soundOn, { capture: true, passive: true });
+const hint = document.createElement('div'); hint.id = 'soundhint'; hint.setAttribute('role', 'status');
+hint.textContent = window.ROLE === 'phone' ? 'Tap anywhere to turn the sound on' : 'Press OK or click anywhere to turn the sound back on';
+hint.style.cssText = 'position:fixed;left:50%;bottom:7vh;transform:translateX(-50%);z-index:70;display:none;padding:8px 16px;border:1px solid #6d685c;background:rgba(0,0,0,0.8);color:#d6cfba;font:600 clamp(12px,1.8vh,22px) "IBM Plex Mono",monospace;letter-spacing:0.06em;pointer-events:none;border-radius:4px;';
+document.body.appendChild(hint);
+// shown only while a game is under way and the page is still silent
+setInterval(() => { const silent = !AC || AC.state !== 'running', playing = G && !['title', 'end'].includes(G.phase); hint.style.display = silent && playing && !muted ? 'block' : 'none'; }, 500);
 $('go').onclick = () => {
   audioInit(); if (AC) loadBreaths(); if (AC && AC.state === 'suspended') AC.resume().catch(() => {});
   if (window.NET && NET.go()) return;
