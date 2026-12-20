@@ -62,6 +62,7 @@
     if (a === 'pause' && playing()) setPaused(by || 'someone');
     else if (a === 'resume') setPaused(null);
     else if (a === 'vol' && extra && ['music', 'monsters', 'fx'].includes(extra.k)) setVol(extra.k, extra.v);
+    else if ((a === 'new' || a === 'quit') && window.HOWTO && G && G.phase === 'howto' && (HOWTO.cancel(), false)) {}
     else if (a === 'new' && playing()) { GEN++; setPaused(null); if (isTV) NET.restart(); else { newGame(); G.cur = 0; startTurn(); } }
     else if (a === 'quit' && playing()) { GEN++; setPaused(null); finish('GAME ENDED', 'The game was stopped from the menu.'); }
     if (isTV) NET.settings();
