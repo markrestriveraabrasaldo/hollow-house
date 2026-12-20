@@ -37,7 +37,7 @@ window.PUI = (() => {
   function setDest(i, j) {
     const s = me(), p = s.plan;
     p.i = i; p.j = j; p.path = pathTo(s.reachB, i, j); p.picked = true; p.chosen = true;
-    p.hide = false; p.throwAt = null; p.sig = null; p.act = null; p.card = 'move'; mode = 'move';
+    p.hide = false; p.throwAt = null; p.sig = null; p.knock = false; p.power = null; p.chill = null; p.act = null; p.card = 'move'; mode = 'move';
     if (p.path.length > 1) { const a = p.path[p.path.length - 2]; p.ang = Math.atan2(j - a[1], i - a[0]); }
     if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
   }
@@ -91,7 +91,14 @@ window.PUI = (() => {
     const d = p.path.length - 1, board = !s.ghost && creaky(p.path), loud = !s.ghost && (d > quiet(s) || board);
     if (s.ghost) {
       out.push({ id: 'move', title: d ? 'Drift there' : 'Stay here', desc: 'Nothing can hurt you. You see creatures near you.', cost: 'Silent', ok: true });
-      out.push({ id: 'knock', title: 'Knock', desc: 'Bang on the wall where you end up. Quieter than someone running.', cost: s.knocks > 0 ? 'A noise that draws what hears · ' + s.knocks + ' left' : 'No knocks left. Each key found gives one back.', ok: s.knocks > 0, warm: true });
+      // haunts: one shared pool. They come back one every second round, and with every key found.
+      const h = s.knocks > 0, left = ' · ' + s.knocks + (s.knocks === 1 ? ' haunt' : ' haunts') + ' left', none = 'No haunts left. One comes back every second round.';
+      out.push({ id: 'knock', title: 'Knock', desc: 'Bang on the wall where you end up. Whatever hunts by sound comes to look.', cost: h ? 'A noise' + left : none, ok: h, warm: true });
+      const near = chillable(s, p.i, p.j);
+      for (const f of near) out.push({ id: 'chill:' + f.name, title: 'Chill ' + f.name, desc: f.name + ' is next to where you end up. Breathe cold on them: whatever they do this round makes no sound, even running.', cost: h ? 'Silent' + left : none, ok: h, gold: true });
+      if (!near.length && G.surv.some(o => o.alive && !o.ghost)) out.push({ id: 'chill', title: 'Chill a friend', desc: G.lastChill && G.surv.filter(o => o.alive && !o.ghost).every(o => o.name === G.lastChill) ? G.lastChill + ' was chilled last round. Not two rounds running.' : 'End next to a friend to make their move silent this round.', cost: 'Not here', ok: false });
+      const fo = flickOk(p.i, p.j);
+      out.push({ id: 'flicker', title: 'Flicker the lights', desc: fo ? 'The lights come on two squares around you until the round ends. Whatever is caught in them shows, and whatever moves in the dark is held.' : 'The lights here flickered last round. Pick another square.', cost: !fo ? 'Not here' : h ? 'Bright' + left : none, ok: h && fo, gold: true });
       return out;
     }
     out.push({ id: 'move', title: d === 0 ? 'Stay here' : loud ? 'Run there' : 'Sneak there', desc: d === 0 ? 'Keep still and keep watch.' : board ? 'The way crosses a loose board.' : 'Just move. Keep your hands free.', cost: board ? 'Loud: loose board' : loud ? 'Loud' : 'Quiet', ok: true, warm: loud });
@@ -110,10 +117,12 @@ window.PUI = (() => {
   }
   function pick(id) {
     const s = me(), p = s.plan;
-    p.hide = false; p.throwAt = null; p.sig = null; p.knock = false; p.act = null; mode = 'move'; p.card = id; p.cardPicked = true;
+    p.hide = false; p.throwAt = null; p.sig = null; p.knock = false; p.power = null; p.chill = null; p.act = null; mode = 'move'; p.card = id; p.cardPicked = true;
     if (id === 'hide') p.hide = true;
     else if (id === 'search' || id === 'fuse' || id === 'radio' || id === 'event') p.act = id;
-    else if (id === 'knock') p.knock = true;
+    else if (id === 'knock') { p.knock = true; p.power = 'knock'; }
+    else if (id.startsWith('chill:')) { p.power = 'chill'; p.chill = id.slice(6); }
+    else if (id === 'flicker') p.power = 'flicker';
     else if (id === 'throw') mode = 'target';
     else if (id === 'sig') { const g = SIG[s.name]; if (g.t === 'hush') p.sig = { t: 'hush' }; else mode = 'target'; }
     if (mode === 'target' && navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
@@ -134,6 +143,8 @@ window.PUI = (() => {
     else if (p.card === 'radio') a += ', then switches on the radio.';
     else if (p.card === 'event') a += ', then: ' + (G.happen ? HAPPEN[G.happen.t].card.toLowerCase() : 'the event') + '.';
     else if (p.card === 'knock') a += ', then knocks.';
+    else if (p.card && p.card.startsWith('chill:')) a += ', then chills ' + p.chill + '. Their move is silent.';
+    else if (p.card === 'flicker') a += ', then flickers the lights on.';
     else if (p.card === 'throw') a += p.throwAt ? ', then throws a bottle into ' + where(p.throwAt[0], p.throwAt[1]) + '.' : '. Now tap where the bottle lands.';
     else if (p.card === 'sig') {
       const g = SIG[s.name];
@@ -151,7 +162,7 @@ window.PUI = (() => {
   const store = (k, v) => { try { if (v === undefined) return localStorage[k]; localStorage[k] = v; } catch (e) {} };
   const seenNew = () => { try { return JSON.parse(store('hhSeen') || '[]'); } catch (e) { return []; } };
   const NEWS = {
-    ghost: 'NEW: you are a ghost. Nothing can hurt you. Drift around, scout for the others, and knock to draw a creature away.',
+    ghost: 'NEW: you are a ghost. Nothing can hurt you. Scout for the others and haunt: knock to draw a creature, chill a friend to make them silent, or flicker the lights.',
     search: 'NEW: a drawer. Search it to find what is inside: maybe a key.',
     event: 'NEW: a house event. Pick its gold card to take the trade, or leave it.',
     fuse: 'NEW: the fuse box. It lights the hallway and foyer for 3 rounds, but it is loud.',
@@ -181,7 +192,7 @@ window.PUI = (() => {
     if (!planning) return;
     const s = me(), p = s.plan, list = cards();
     $('actQ').textContent = !p.chosen ? '1. WHERE TO?' : mode === 'target' ? '3. WHERE TO AIM?' : '2. THEN WHAT?';
-    $('actInfo').textContent = s.ghost ? 'GHOST · KNOCKS ' + s.knocks + ' · CANDLES ' + G.candles : 'BOTTLES ' + s.bottles + ' · CHARGES ' + s.charges + ' · CANDLES ' + G.candles;
+    $('actInfo').textContent = s.ghost ? 'GHOST · HAUNTS ' + s.knocks + ' · CANDLES ' + G.candles : 'BOTTLES ' + s.bottles + ' · CHARGES ' + s.charges + ' · CANDLES ' + G.candles;
     $('cards').innerHTML = list.map(k => `<button class="card${k.gold ? ' gold' : ''}${p.card === k.id ? ' sel' : ''}" data-id="${k.id}" ${k.ok ? '' : 'disabled'} style="${p.card === k.id ? 'border-color:' + s.color : ''}"><b>${k.title}</b><span>${k.desc}</span><i class="${k.warm ? 'warm' : ''}">${k.cost}</i></button>`).join('')
       || '<div class="empty">Your choices for that square show up here.</div>';
     for (const b of $('cards').querySelectorAll('button')) b.onclick = () => pick(b.dataset.id);

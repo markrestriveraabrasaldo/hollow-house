@@ -138,7 +138,7 @@ const TIPS = [
   'A pounding heart means something is close to you.',
   'Ghosts can see creatures that are near them.',
   'Stand beside a fallen friend to bring them back, while the candles last.',
-  'Ghosts can knock a few times. Each key found gives every ghost one more knock.',
+  'Ghosts can haunt: knock, chill a friend, or flicker the lights. Haunts come back slowly, and with every key found.',
   'Drawers can hide a key or a bottle. Searching one makes a small noise.',
   'Loose boards are marked on the floor. Step on one and you are heard.',
   'The fuse box lights the hallway and the foyer for three rounds, but everyone hears it.',
@@ -165,7 +165,7 @@ const SIG = {
   Mom: { t: 'hush', name: 'HUSH', short: 'Hush', text: 'You and anyone within 2 squares move silently. Noise drops by 3.', cost: 'Silent', range: 0, sight: false },
 };
 const MAXCH = 3;
-// every key found gives each survivor a charge back, and each ghost one more knock
+// every key found gives each survivor a charge back, and each ghost one more haunt (knocks holds the haunts)
 function keyFound() { for (const q of G.surv) { q.charges = Math.min(MAXCH, (q.charges || 0) + 1); q.knocks = Math.min(3, (q.knocks || 0) + 1); } }
 const cellOf = (x, y) => [Math.round((x - OX) / T), Math.round((y - OY) / T)];
 // a bottle or flare flies in a straight line and never through a wall (an open doorway lets it into the next room)
@@ -314,7 +314,10 @@ function sees(s, x, y) {
   for (let r = 8; r < d - 8; r += 5) if (occ(s.x + dx / d * r, s.y + dy / d * r)) return false;
   return true;
 }
-const inFlare = (x, y) => { const [i, j] = cellOf(x, y); return (G.flares || []).some(f => Math.abs(i - f.i) <= 1 && Math.abs(j - f.j) <= 1); };
+// ghost powers: who a ghost could chill from a square, and where Flicker may go (not the same square two rounds running)
+const chillable = (g, i, j) => G.surv.filter(o => o.alive && !o.ghost && o.name !== G.lastChill && Math.max(Math.abs(o.i - i), Math.abs(o.j - j)) <= 1);
+const flickOk = (i, j) => G.lastFlick !== key(i, j);
+const inFlare = (x, y) => { const [i, j] = cellOf(x, y); return (G.flares || []).some(f => Math.abs(i - f.i) <= (f.r || 1) && Math.abs(j - f.j) <= (f.r || 1)); };
 const inFuse = (x, y) => G.fuse > 0 && LIT_BY_FUSE.includes(room(x, y));
 const litByAny = (x, y) => G.surv.some(s => sees(s, x, y)) || inFlare(x, y) || inFuse(x, y);
 
@@ -439,6 +442,14 @@ async function reveal() {
     if (s.loud && hushers.some(m => Math.abs(m.plan.i - p.i) + Math.abs(m.plan.j - p.j) <= 2)) s.loud = s.creak = false;
   }
   for (const m of hushers) { m.charges--; G.noise = Math.max(0, G.noise - 3); }
+  // ghosts: Chill makes a friend who starts beside where the ghost ends up silent this round
+  G.chilled = null;
+  for (const g of G.surv.filter(q => q.ghost && q.plan.power === 'chill' && q.knocks > 0)) {
+    const f = chillable(g, g.plan.i, g.plan.j).find(o => o.name === g.plan.chill); if (!f || G.chilled) continue;
+    g.knocks--; f.loud = f.creak = false; G.chilled = f.name;
+    tone('sine', 880, 440, 1.2, 0.05, f.x); hiss(0.6, 0.08, 6000, 'highpass', f.x);
+    say(g.name + ' breathes cold on ' + f.name + '. Not a sound from ' + f.name + ' this round.', 3); hud();
+  }
   if (hushers.length) { say(hushers[0].name + ' hushes everyone near her. Not a sound.', 3); hud(); }
   const steps = Math.max(...movers.map(s => s.plan.path.length - 1), 0);
   for (let k = 1; k <= steps; k++) {
@@ -492,11 +503,18 @@ async function reveal() {
     for (const [f, at] of [[440, 0], [523.3, 0.16], [659.3, 0.32], [880, 0.5]]) tone('sine', f, f, 1.1, 0.16, g.x, at);
     ring(g.x, g.y); say(by.name + ' brought ' + g.name + ' back. ' + (G.candles ? G.candles + (G.candles === 1 ? ' candle' : ' candles') + ' left.' : 'That was the last candle.'), 4); hud(); await sleep(1700);
   }
-  for (const g of G.surv.filter(s => s.ghost && s.plan.knock && s.knocks > 0)) {
+  for (const g of G.surv.filter(s => s.ghost && (s.plan.knock || s.plan.power === 'knock') && s.knocks > 0)) {
     g.knocks--;
     for (const at of [0, 0.22, 0.44]) { tone('sine', 170, 70, 0.14, 0.9, g.x, at); hiss(0.05, 0.25, 500, 'lowpass', g.x, at); }
     ring(g.x, g.y, true); noises.push({ i: g.i, j: g.j, v: 1.5, who: 'knock' }); G.noise = Math.min(12, G.noise + 1);
-    say(g.name + ' knocks in the ' + room(g.x, g.y) + '. The Listener heard it.', 4); hud(); await sleep(1700);
+    say(g.name + ' knocks in the ' + room(g.x, g.y) + '. Something heard it.', 4); hud(); await sleep(1700);
+  }
+  // ghosts: Flicker lights two squares each way around the ghost until the round ends
+  G.flick = null;
+  for (const g of G.surv.filter(q => q.ghost && q.plan.power === 'flicker' && q.knocks > 0 && flickOk(q.i, q.j))) {
+    g.knocks--; G.flares.push({ i: g.i, j: g.j, left: 1, r: 2, cold: 1 }); G.flick = key(g.i, g.j);
+    for (const at of [0, 0.12, 0.3]) hiss(0.05, 0.3, 3000, 'bandpass', g.x, at);
+    say('The lights flicker on around ' + g.name + ' in the ' + room(g.x, g.y) + '.', 3.5); hud(); await sleep(1500);
   }
   // signature moves: they change the house, and the creatures react to the house
   for (const s of movers) {
@@ -569,6 +587,9 @@ async function reveal() {
   // the draft only blew the torches out for its own round
   if (G.hx.draft === G.round) for (const s of G.surv) if (s.alive && !s.hidden) s.torch = !!s.plan.torch;
   if (G.fuse > 0 && --G.fuse === 0) say('The fuse blows. The lights go out.', 3);
+  // haunts come back slowly: one every second round, up to two (keys can push it to three)
+  G.lastChill = G.chilled || null; G.lastFlick = G.flick || null;
+  if (G.round % 2 === 0) for (const q of G.surv) if (q.ghost && q.knocks < 2) q.knocks++;
   for (const f of G.flares) f.left--; for (const b of G.blocks) b.left--;
   G.flares = G.flares.filter(f => f.left > 0); G.blocks = G.blocks.filter(b => b.left > 0);
   G.noise = Math.max(0, G.noise - 1); G.round++; G.cur = 0; rollEvent(); hud();
@@ -620,12 +641,12 @@ function draw(dt) {
     dx.fillStyle = g; poly(dx, pts); dx.fill(); cones.push({ s, pts, fl });
   }
   if (G.fuse > 0) { dx.fillStyle = 'rgba(0,0,0,0.8)'; for (const [x, y, w, h] of FUSE_RECTS) dx.fillRect(x, y, w, h); }
-  for (const f of G.flares) { const x = px(f.i), y = py(f.j), g = dx.createRadialGradient(x, y, 10, x, y, T * 2.2); g.addColorStop(0, 'rgba(0,0,0,0.95)'); g.addColorStop(0.6, 'rgba(0,0,0,0.8)'); g.addColorStop(1, 'rgba(0,0,0,0)'); dx.fillStyle = g; dx.fillRect(x - T * 2.2, y - T * 2.2, T * 4.4, T * 4.4); }
+  for (const f of G.flares) { const x = px(f.i), y = py(f.j), R = T * ((f.r || 1) + 1.2), g = dx.createRadialGradient(x, y, 10, x, y, R); g.addColorStop(0, 'rgba(0,0,0,0.95)'); g.addColorStop(0.6, 'rgba(0,0,0,0.8)'); g.addColorStop(1, 'rgba(0,0,0,0)'); dx.fillStyle = g; dx.fillRect(x - R, y - R, R * 2, R * 2); }
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(dark, 0, 0, cv.width, cv.height); world(ctx);
   if (G.sealed) { const x = OX + 18.5 * T, y = OY - T / 2 - 20, w = 1190 - x, h = OY + 6.5 * T - y; ctx.fillStyle = 'rgba(0,0,0,0.85)'; ctx.fillRect(x, y, w, h); ctx.strokeStyle = '#4a3420'; ctx.lineWidth = 9; for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.moveTo(x + 10, y + 60 + k * 90); ctx.lineTo(x + w - 10, y + 30 + k * 90); ctx.stroke(); } ctx.fillStyle = 'rgba(214,207,186,0.6)'; ctx.font = "600 18px 'IBM Plex Mono', monospace"; ctx.textAlign = 'center'; ctx.fillText('BOARDED UP', x + w / 2, y + h / 2 + 6); }
   // on a phone the rooms show faintly through the dark while you plan, so walls and doorways can be read
   if (plan && PHONEV && img.house.complete && img.house.naturalWidth) { ctx.save(); ctx.globalAlpha = 0.2; ctx.drawImage(img.house, 0, 0, 1280, 720); ctx.restore(); }
-  for (const f of G.flares) { const x = px(f.i), y = py(f.j); ctx.save(); ctx.beginPath(); ctx.rect(x - T * 1.5, y - T * 1.5, T * 3, T * 3); ctx.clip(); monsters(); ctx.restore(); ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(x, y, 4, x, y, T * 2); g.addColorStop(0, 'rgba(255,120,80,0.28)'); g.addColorStop(1, 'rgba(255,120,80,0)'); ctx.fillStyle = g; ctx.fillRect(x - T * 2, y - T * 2, T * 4, T * 4); ctx.globalCompositeOperation = 'source-over'; }
+  for (const f of G.flares) { const x = px(f.i), y = py(f.j), r = (f.r || 1) + 0.5, c = f.cold ? '150,190,255' : '255,120,80'; ctx.save(); ctx.beginPath(); ctx.rect(x - T * r, y - T * r, T * r * 2, T * r * 2); ctx.clip(); monsters(); ctx.restore(); ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(x, y, 4, x, y, T * (r + 0.5)); g.addColorStop(0, 'rgba(' + c + ',0.28)'); g.addColorStop(1, 'rgba(' + c + ',0)'); ctx.fillStyle = g; ctx.fillRect(x - T * (r + 0.5), y - T * (r + 0.5), T * (r + 0.5) * 2, T * (r + 0.5) * 2); ctx.globalCompositeOperation = 'source-over'; }
   for (const b of G.blocks) { const x = px(b.i), y = py(b.j); ctx.save(); ctx.translate(x, y); ctx.strokeStyle = '#6b4a2a'; ctx.lineWidth = 6; ctx.lineCap = 'round'; for (const a of [0.6, -0.6]) { ctx.save(); ctx.rotate(a); ctx.beginPath(); ctx.moveTo(-16, 0); ctx.lineTo(16, 0); ctx.stroke(); ctx.restore(); } ctx.restore(); }
   // creatures only exist on screen where a beam touches them (or for a moment after they take someone)
   for (const c of cones) { ctx.save(); poly(ctx, c.pts); ctx.clip(); ctx.globalAlpha = Math.min(1, c.fl); monsters(); const f = ctx.createRadialGradient(c.s.x, c.s.y, reach() * 0.45, c.s.x, c.s.y, reach()); f.addColorStop(0, 'rgba(2,4,6,0)'); f.addColorStop(1, 'rgba(2,4,6,0.6)'); ctx.globalAlpha = 1; ctx.fillStyle = f; ctx.fillRect(c.s.x - 400, c.s.y - 400, 800, 800); ctx.restore(); }
