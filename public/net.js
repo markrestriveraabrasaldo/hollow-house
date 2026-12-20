@@ -142,12 +142,12 @@ window.NET = (() => {
     s: G.surv.map(q => [q.name, q.i, q.j, r2(q.ang), q.torch ? 1 : 0, q.alive ? 1 : 0, q.hidden ? 1 : 0, q.bottles, q.ghost ? 1 : 0, q.body, q.charges, q.knocks]),
     fl: G.flares, bk: G.blocks,
     // the house: what a phone may know (a drawer's contents stay on the TV until someone opens it)
-    h: { need: G.need, kt: G.keysTotal, c: G.candles, se: G.sealed ? 1 : 0, dw: G.drawers.map(d => [d.i, d.j, d.open ? 1 : 0, d.shown ? 1 : 0]), cr: G.creaks, fu: G.fuse, ra: [G.radio.left, G.radio.uses], sh: G.sta.held || 0, hp: G.happen, hx: G.hx, mu: G.music, lc: G.lastChill || [], lf: G.lastFlick || [] },
+    h: { need: G.need, kt: G.keysTotal, c: G.candles, se: G.sealed ? 1 : 0, dw: G.drawers.map(d => [d.i, d.j, d.open ? 1 : 0, d.shown ? 1 : 0]), cr: G.creaks, fu: G.fuse, ra: [G.radio.left, G.radio.uses], sh: G.sta.held || 0, hp: G.happen, hx: G.hx, mu: G.music, lc: G.lastChill || [], lf: G.lastFlick || [], ex: G.extra || null },
     dr: G.doors, it: G.items.map(q => [q.t, q.i, q.j]), l: [G.lis.i, G.lis.j, r2(G.lis.rot)], st: [G.sta.i, G.sta.j, r2(G.sta.rot)] });
   const unpack = d => {
     newGame(d.s.map(q => q[0]));
     G.round = d.r; G.noise = d.n; G.keys = d.k; G.event = d.e;
-    const h = d.h || {}; if (h.need) { G.need = h.need; G.keysTotal = h.kt; G.candles = h.c; G.sealed = !!h.se; G.drawers = h.dw.map(([i, j, open, shown]) => ({ i, j, open: !!open, has: null, shown: !!shown })); G.happen = h.hp || null; G.hx = h.hx || {}; G.music = h.mu || null; G.creaks = h.cr; G.fuse = h.fu; G.radio = { left: h.ra[0], uses: h.ra[1] }; G.sta.held = h.sh; G.lastChill = h.lc || []; G.lastFlick = h.lf || []; }
+    const h = d.h || {}; if (h.need) { G.need = h.need; G.keysTotal = h.kt; G.candles = h.c; G.sealed = !!h.se; G.drawers = h.dw.map(([i, j, open, shown]) => ({ i, j, open: !!open, has: null, shown: !!shown })); G.happen = h.hp || null; G.hx = h.hx || {}; G.music = h.mu || null; G.creaks = h.cr; G.fuse = h.fu; G.radio = { left: h.ra[0], uses: h.ra[1] }; G.sta.held = h.sh; G.lastChill = h.lc || []; G.lastFlick = h.lf || []; G.extra = h.ex || null; }
     G.doors = d.dr || [0, 1, 2, 3]; applyDoors(G.doors, G.sealed);
     d.s.forEach(([name, i, j, ang, torch, alive, hidden, bottles, ghost, body, charges, knocks]) => {
       const q = G.surv.find(z => z.name === name); Object.assign(q, { i, j, x: px(i), y: py(j), ang, torch: !!torch, alive: !!alive, hidden: !!hidden, bottles, ghost: !!ghost, body, charges: charges ?? q.charges, knocks: knocks ?? q.knocks });
@@ -211,6 +211,8 @@ window.NET = (() => {
         // the menu on a phone: anyone can pause or resume; starting over, quitting and the TV's sound are the host's
         if (m.msg && m.msg.t === 'menu') { if (['new', 'quit', 'vol', 'howto'].includes(m.msg.a) && m.name !== host()) return; if (window.MENU) MENU.apply(m.msg.a, m.name, m.msg); return; }
         if (m.msg && m.msg.t === 'start') { if (m.name === host() && (!G || G.phase === 'title' || G.phase === 'end') && players.length) { newGame(players.slice()); begin(); } return; }
+        // a signal from a phone while planning: shown on the TV and every phone, at most one every 1.5 seconds each
+        if (m.msg && m.msg.t === 'ping') { const i = m.msg.i | 0, j = m.msg.j | 0, now = Date.now(); if (G && G.phase === 'waiting' && i >= 0 && j >= 0 && i < COLS && j < ROWS && now - (pingAt[m.name] || 0) > 1500) { pingAt[m.name] = now; ping(m.name, i, j); raw({ t: 'send', to: '*', msg: { t: 'ping', name: m.name, i, j } }); } return; }
         if (m.msg && m.msg.t === 'howto') { if (m.name === host() && G && G.phase === 'howto' && window.HOWTO) { if (m.msg.a === 'skip') HOWTO.skip(); else HOWTO.next(); } return; }
         onPlan(m.name, m.msg);
       }
@@ -250,6 +252,7 @@ window.NET = (() => {
     };
     const sendTo = name => raw({ t: 'send', to: name, msg: { t: 'plan', state: pack(), round: G.round } });
     const sendState = () => { if (G && G.phase === 'waiting') raw({ t: 'send', to: '*', msg: { t: 'plan', state: pack(), round: G.round } }); };
+    const pingAt = {};
     const status = () => {
       if (!G || G.phase !== 'waiting') { $('status').innerHTML = ''; return; }
       // two short lists: who has locked in, in their colour, and who is still deciding, in red
@@ -286,9 +289,9 @@ window.NET = (() => {
       const s = G.surv.find(q => q.name === name); if (!s || s.locked) return;
       const p = msg.plan, ok = p && Array.isArray(p.path) && p.path.length >= 1 && p.path.length <= 6;
       if (!ok) return stay(s), check();
-      const pi = p.i | 0, pj = p.j | 0, ta = p.throwAt ? [p.throwAt[0] | 0, p.throwAt[1] | 0] : null, g = SIG[name];
+      const pi = p.i | 0, pj = p.j | 0, ta = p.throwAt ? [p.throwAt[0] | 0, p.throwAt[1] | 0] : null, g = SIG[p.sig && ownsSig(name, p.sig.from || name) ? (p.sig.from || name) : name], from = p.sig ? (p.sig.from || name) : name;
       // the TV only takes what the rules allow: no bottle through a wall, a signature only with a charge and in reach
-      const sig = p.sig && g && p.sig.t === g.t && s.charges > 0 && !s.ghost && (g.t === 'hush' || (Array.isArray(p.sig.at) && sigOk(name, pi, pj, p.sig.at[0] | 0, p.sig.at[1] | 0))) ? { t: g.t, at: g.t === 'hush' ? null : [p.sig.at[0] | 0, p.sig.at[1] | 0] } : null;
+      const sig = p.sig && g && ownsSig(name, from) && p.sig.t === g.t && s.charges > 0 && !s.ghost && (g.t === 'hush' || (Array.isArray(p.sig.at) && sigOk(from, pi, pj, p.sig.at[0] | 0, p.sig.at[1] | 0))) ? { t: g.t, from, at: g.t === 'hush' ? null : [p.sig.at[0] | 0, p.sig.at[1] | 0] } : null;
       s.plan = { i: pi, j: pj, path: p.path.map(q => [q[0] | 0, q[1] | 0]), ang: +p.ang || 0, torch: !!p.torch, throwAt: ta && canThrow(pi, pj, ta[0], ta[1]) ? ta : null, hide: !!p.hide, picked: true, knock: false, power: null, chill: null, sig, act: ['search', 'fuse', 'radio', 'event'].includes(p.act) && !s.ghost ? p.act : null };
       // a ghost's haunt: Knock anywhere, Chill a friend beside where it ends up, Flicker where it was not flickered last round
       const pw = p.power || (p.knock ? 'knock' : null);
@@ -337,6 +340,7 @@ window.NET = (() => {
     net.online = up => { $('net').textContent = up ? '' : 'Reconnecting…'; };
     const me = () => G && G.surv.findIndex(s => s.name === name);
     net.myName = () => name;
+    net.ping = (i, j) => raw({ t: 'up', msg: { t: 'ping', i, j } });
     net.menu = (a, extra) => raw({ t: 'up', msg: Object.assign({ t: 'menu', a }, extra || {}) });
     net.on = m => {
       if (m.t === 'names') { code = m.code; if (!$('code') || G.phase === 'title') pick(m.taken); }
@@ -379,9 +383,11 @@ window.NET = (() => {
           return;
         }
         if (firstGhost) sessionStorage[ghostKey] = '1';
-        cover('ROUND ' + m.round, (G.surv[k].ghost ? 'You are a ghost. Nothing can hurt you, and you see creatures near you. Haunt to help: KNOCK draws whatever hunts by sound, CHILL makes a friend next to you move silently, FLICKER lights the squares around you.' : SKILL[name][0] + '. ' + SKILL[name][1]) + '<br><br>Hide your screen from the others.', 'I AM READY', G.surv[k].color);
+        cover('ROUND ' + m.round, (G.surv[k].ghost ? 'You are a ghost. Nothing can hurt you, and you see creatures near you. Haunt to help: KNOCK draws whatever hunts by sound, CHILL makes a friend next to you move silently, FLICKER lights the squares around you.' : SKILL[name][0] + '. ' + SKILL[name][1] + (G.extra && G.extra[name] ? ' With two players you also have ' + G.extra[name] + "'s " + SIG[G.extra[name]].name + '.' : '')) + '<br><br>Hide your screen from the others.', 'I AM READY', G.surv[k].color);
         $('tip').textContent = tip(); G.phase = 'cover'; hud();
         if (navigator.vibrate) try { navigator.vibrate(60); } catch (e) {}
+      } else if (m.t === 'ping') {
+        if (G && m.name !== name && ['plan', 'locked', 'cover'].includes(G.phase)) ping(m.name, m.i, m.j);
       } else if (m.t === 'howto') {
         if (!m.step || (G && ['cover', 'plan', 'locked'].includes(G.phase))) return;
         const isHost = m.host === name, part = ['', 'THE GOAL', 'YOUR PHONE', 'A ROUND', 'THE HOUSE'][Math.floor(m.step)] || '';

@@ -64,6 +64,11 @@
   #layers input { accent-color: #d9553a; margin-right: 6px; }
   #status { position: absolute; left: 0; right: 0; bottom: 64px; display: flex; gap: 10px 22px; justify-content: center; flex-wrap: wrap; font: 600 14px 'IBM Plex Mono', monospace; letter-spacing: 0.08em; pointer-events: auto; padding: 0 12px; }
   #status button { font-size: 12px; padding: 6px 10px; }
+  #saver { position: fixed; inset: 0; z-index: 200; background: #000; opacity: 0; pointer-events: none; transition: opacity 2s; }
+  #saver.on { opacity: 1; }
+  #saverText { position: absolute; transform: translate(-50%, -50%); text-align: center; color: rgba(214,207,186,0.35); transition: left 8s ease-in-out, top 8s ease-in-out; white-space: nowrap; }
+  #saverText b { display: block; font: 400 clamp(18px, 3.5vh, 44px) 'Special Elite', serif; letter-spacing: 0.3em; color: rgba(217,85,58,0.45); }
+  #saverText span { font: 400 clamp(12px, 1.8vh, 22px) 'IBM Plex Mono', monospace; letter-spacing: 0.1em; }
   #status .stl { color: #6f675b; font-weight: 400; letter-spacing: 0.2em; white-space: nowrap; }
   #status .stn { font: 400 1.6em 'Special Elite', serif; letter-spacing: 0.08em; margin-left: 0.4em; vertical-align: -0.1em; }
   #status .stw { color: #b8382a; }
@@ -168,6 +173,8 @@
   <p><b>House events</b>: now and then something happens somewhere in the house, marked in pink. It is a trade. Nobody has to go. Anyone who wants it walks onto it or beside it and picks its card.</p>
   <p><b>The house</b>: loose boards are always loud. The fuse box lights the hallway and foyer for 3 rounds, loudly. The radio plays for 3 rounds and draws the Listener. A light holds the Stalker for 2 rounds, then it lunges. Each revive burns a candle. Ghosts have a few knocks; each key found gives one back.</p>
   <p><b>Skills.</b> Dad sees any creature within three squares, even in the dark. Mia moves two squares in silence. Leo moves up to four squares and picks up what he passes. Mom revives from three squares away. Each also has a special move on their phone.</p>
+  <p><b>Two players</b>: each of you also gets the special move of a survivor who is not playing, using the same charges.</p>
+  <p><b>PING</b>: tap PING on your phone, then a square, to show everyone where to look.</p>
   <p><b>Caught</b> survivors become ghosts. A ghost still takes a turn and cannot be hurt. It can see creatures near it, so it scouts for the others. It can also haunt: KNOCK makes a noise that draws whatever hunts by sound, CHILL makes a friend's steps next to it silent for a round, and FLICKER lights two squares around it for a round. Each ghost has up to 2 haunts, gets one back every second round, and one more with each key found. Not the same friend or the same square two rounds running. End your move beside the body to bring them back.</p>
 </details>
 <script src="map.js"></script>
@@ -188,5 +195,6 @@
 <script src="game.js"></script>
 <script src="howto.js"></script>
 <script src="menu.js"></script>
+<script src="saver.js"></script>
 </body>
 </html>

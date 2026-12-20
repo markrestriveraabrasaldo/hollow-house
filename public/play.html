@@ -97,6 +97,8 @@
   #bHold #holdText { position: relative; }
   #here { position: absolute; left: 8px; top: clamp(44px, 11vw, 60px); padding: 3px 8px; background: rgba(0,0,0,0.75); border-radius: 4px; font: 600 11px 'IBM Plex Mono', monospace; letter-spacing: 0.08em; color: #ece6da; pointer-events: none; }
   #here.aim { background: rgba(20,70,64,0.9); }
+  #pingBtn { position: absolute; left: 8px; bottom: 10px; z-index: 5; font-size: 12px; padding: 8px 12px; min-height: 40px; background: rgba(0,0,0,0.7); }
+  #pingBtn.on { background: #f0d27a; color: #0b0a08; }
   #mini { position: absolute; right: 8px; top: 64px; width: 96px; height: 54px; border: 1.5px solid rgba(236,230,218,0.7); border-radius: 4px; pointer-events: none; }
   #event { top: auto; bottom: 34px; }
   @media (max-height: 760px) and (orientation: portrait) {
@@ -193,6 +195,8 @@
   <p><b>The house</b>: loose boards are always loud. The fuse box lights the hallway and foyer for 3 rounds, loudly. The radio plays for 3 rounds and draws the Listener. A light holds the Stalker for 2 rounds, then it lunges. Each revive burns a candle. Ghosts have a few knocks; each key found gives one back.</p>
   <p><b>Skills.</b> Dad sees any creature within three squares, even in the dark. Mia moves two squares in silence and starts with two bottles. Leo moves up to four squares and picks up anything he passes. Mom revives from three squares away.</p>
   <p><b>Special moves</b> use a charge, and every key found gives everyone one back. Dad's <b>Flare</b> lights a 3 by 3 area for two rounds. Mia's <b>Decoy</b> ticks loudly up to six squares away, even through walls. Leo's <b>Slam</b> bars one square beside him for two rounds. Mom's <b>Hush</b> silences everyone within two squares and drops the noise by three.</p>
+  <p><b>Two players</b>: each of you also gets the special move of a survivor who is not playing, using the same charges.</p>
+  <p><b>PING</b>: tap PING on your phone, then a square, to show everyone where to look.</p>
   <p><b>Caught</b> survivors become ghosts. A ghost still takes a turn and cannot be hurt. It can see creatures near it, so it scouts for the others. It can also haunt: KNOCK makes a noise that draws whatever hunts by sound, CHILL makes a friend's steps next to it silent for a round, and FLICKER lights two squares around it for a round. Each ghost has up to 2 haunts, gets one back every second round, and one more with each key found. Not the same friend or the same square two rounds running. End your move beside the body to bring them back.</p>
 </details>
 <script src="map.js"></script>

@@ -165,6 +165,9 @@ const SIG = {
   Mom: { t: 'hush', name: 'HUSH', short: 'Hush', text: 'You and anyone within 2 squares move silently. Noise drops by 3.', cost: 'Silent', range: 0, sight: false },
 };
 const MAXCH = 3;
+// with two players, each also borrows the move of a survivor who is not playing (same charges)
+const sigsOf = name => [name, G && G.extra && G.extra[name]].filter(Boolean);
+const ownsSig = (name, from) => sigsOf(name).includes(from);
 // every key found gives each survivor a charge back, and each ghost one more haunt (knocks holds the haunts)
 function keyFound() { for (const q of G.surv) { q.charges = Math.min(MAXCH, (q.charges || 0) + 1); q.knocks = Math.min(3, (q.knocks || 0) + 1); } }
 const cellOf = (x, y) => [Math.round((x - OX) / T), Math.round((y - OY) / T)];
@@ -266,6 +269,7 @@ function newGame(names) {
   const creaks = floorSq.sort(() => Math.random() - 0.5).slice(0, 6);
   const ls = [[25, 5], [17, 5], [16, 4]].find(([i, j]) => walk(i, j));
   G = {
+    extra: use.length === 2 ? Object.fromEntries(use.map((p, n) => [p[0], PEOPLE.filter(q => !names || !names.includes(q[0])).map(q => q[0])[n]])) : null,
     round: 1, phase: 'cover', cur: 0, mode: 'move', noise: 0, keys: 0, event: null, busy: false,
     need: C.need, keysTotal: C.keys, candles: C.candles, sealed: C.sealed, drawers, creaks, fuse: 0, radio: { left: 0, uses: 2 }, happen: null, lastHappen: 0, lastType: null, music: null, hx: {},
     surv: use.map(([name, color, n]) => ({ name, color, i: starts[n][0], j: starts[n][1], x: px(starts[n][0]), y: py(starts[n][1]), ang: -Math.PI / 2, torch: true, alive: true, hidden: false, bottles: name === 'Mia' ? 2 : 0, charges: use.length <= 2 ? 3 : 2, knocks: 2, plan: null, ghost: false, body: null, flick: Math.random() * 9 })),
@@ -415,6 +419,8 @@ $('go').onclick = () => {
 
 // ---------------------------------------------------------------- reveal (the TV)
 function ring(x, y, big) { G.rings.push({ x, y, t: 0, big }); }
+// a player's signal: a ring in their colour with their name, on the TV and every phone, for a few seconds
+function ping(name, i, j) { const s = G && G.surv.find(q => q.name === name); if (!s) return; (G.pings = G.pings || []).push({ x: px(i), y: py(j), color: s.color, name, t: 0 }); tone('sine', 1046, 1046, 0.12, 0.06, px(i)); tone('sine', 1318, 1318, 0.16, 0.05, px(i), 0.12); }
 async function glide(o, i, j, ms) {
   const x0 = o.x, y0 = o.y, x1 = px(i), y1 = py(j), t0 = gnow(), gen = GEN;
   if (x1 !== x0 || y1 !== y0) o.rot = Math.atan2(y1 - y0, x1 - x0);
@@ -435,7 +441,7 @@ async function reveal() {
   const noises = [];
   // 1. survivors move together
   const movers = G.surv.slice();
-  const sigOf = s => s.alive && !s.ghost && s.plan.sig && s.charges > 0 && SIG[s.name] && s.plan.sig.t === SIG[s.name].t ? s.plan.sig : null;
+  const sigOf = s => { const g = s.alive && !s.ghost && s.plan.sig && s.charges > 0 ? s.plan.sig : null, from = g && (g.from || s.name); return g && ownsSig(s.name, from) && SIG[from] && g.t === SIG[from].t ? g : null; };
   const hushers = movers.filter(s => sigOf(s) && sigOf(s).t === 'hush');
   for (const s of movers) {
     const p = s.plan; s.creak = !s.ghost && G.hx.hush !== G.round && p.path.slice(1).find(([i, j]) => creakAt(i, j)); s.loud = !s.ghost && (p.path.length - 1 > quiet(s) || !!s.creak); s.hidden = false; s.torch = !s.ghost && p.torch && G.hx.draft !== G.round;
@@ -450,7 +456,7 @@ async function reveal() {
     tone('sine', 880, 440, 1.2, 0.05, f.x); hiss(0.6, 0.08, 6000, 'highpass', f.x);
     say(g.name + ' breathes cold on ' + f.name + '. ' + f.name + "'s steps make no sound this round.", 3); hud(); await sleep(1500);
   }
-  if (hushers.length) { say(hushers[0].name + ' hushes everyone near her. Not a sound.', 3); hud(); }
+  if (hushers.length) { say(hushers[0].name + ' hushes everyone nearby. Not a sound.', 3); hud(); }
   const steps = Math.max(...movers.map(s => s.plan.path.length - 1), 0);
   for (let k = 1; k <= steps; k++) {
     await Promise.all(movers.map(async s => {
@@ -518,7 +524,7 @@ async function reveal() {
   }
   // signature moves: they change the house, and the creatures react to the house
   for (const s of movers) {
-    const g = sigOf(s); if (!g || g.t === 'hush' || !g.at || !sigOk(s.name, s.i, s.j, g.at[0], g.at[1])) continue;
+    const g = sigOf(s); if (!g || g.t === 'hush' || !g.at || !sigOk(g.from || s.name, s.i, s.j, g.at[0], g.at[1])) continue;
     const [ti, tj] = g.at, tx = px(ti), ty = py(tj); s.charges--;
     if (g.t === 'flare') {
       G.flares.push({ i: ti, j: tj, left: 2 }); tone('sawtooth', 180, 900, 0.5, 0.12, tx); hiss(0.6, 0.25, 2400, 'highpass', tx);
@@ -727,6 +733,8 @@ function draw(dt) {
   // sound made visible, thrown bottles, name tags
   for (const r of G.rings) { r.t += dt; const k = r.t / 1.6; ctx.strokeStyle = `rgba(217,85,58,${Math.max(0, 0.8 - k)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(r.x, r.y, (r.big ? 150 : 70) * k + 6, 0, 7); ctx.stroke(); }
   G.rings = G.rings.filter(r => r.t < 1.6);
+  for (const q of G.pings || []) { q.t += dt; const k = (q.t % 1.2) / 1.2, a = Math.max(0, 1 - q.t / 4); ctx.save(); ctx.globalAlpha = a; ctx.strokeStyle = q.color; ctx.lineWidth = plan ? 2 : 4; ctx.beginPath(); ctx.arc(q.x, q.y, T * 0.45, 0, 7); ctx.stroke(); ctx.globalAlpha = a * (1 - k); ctx.beginPath(); ctx.arc(q.x, q.y, T * (0.45 + k * 1.2), 0, 7); ctx.stroke(); ctx.globalAlpha = a; ctx.fillStyle = q.color; ctx.font = `600 ${plan ? 10 : 18}px 'IBM Plex Mono', monospace`; ctx.textAlign = 'center'; ctx.fillText(q.name.toUpperCase() + ': HERE', q.x, q.y - T * 0.75); ctx.restore(); }
+  if (G.pings) G.pings = G.pings.filter(q => q.t < 4);
   for (const f of G.fx) { f.t += dt / 0.42; const k = Math.min(1, f.t); ctx.fillStyle = '#9fc08f'; ctx.beginPath(); ctx.arc(f.x0 + (f.x1 - f.x0) * k, f.y0 + (f.y1 - f.y0) * k - Math.sin(k * Math.PI) * 40, 4, 0, 7); ctx.fill(); }
   ctx.font = `600 ${plan ? 9 : 20}px 'IBM Plex Mono', monospace`; ctx.textAlign = 'center';
   for (const s of G.surv) { if (plan && s !== me) continue; ctx.fillStyle = s.alive ? s.color : 'rgba(160,160,150,0.5)'; ctx.fillText(s.alive ? s.name.toUpperCase() + (s.hidden ? ' (hidden)' : '') : s.name.toUpperCase() + ' (ghost)', s.x, s.y + (plan ? 30 : 38)); }

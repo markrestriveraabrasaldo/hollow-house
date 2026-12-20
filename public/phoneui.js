@@ -22,6 +22,11 @@ window.PUI = (() => {
   bar.parentNode.insertBefore(box, bar.nextSibling);
   bar.style.display = 'none';
   const here = document.createElement('div'); here.id = 'here'; $('wrap').appendChild(here);
+  // the signal: tap PING, then a square, and a ring with your name shows there on the TV and every phone
+  const pingBtn = document.createElement('button'); pingBtn.id = 'pingBtn'; pingBtn.className = 'ghost'; pingBtn.textContent = 'PING'; pingBtn.setAttribute('aria-pressed', 'false'); $('wrap').appendChild(pingBtn);
+  let pinging = false;
+  const setPing = on => { pinging = on; pingBtn.classList.toggle('on', on); pingBtn.setAttribute('aria-pressed', on ? 'true' : 'false'); pingBtn.textContent = on ? 'TAP A SQUARE' : 'PING'; };
+  pingBtn.addEventListener('click', e => { e.stopPropagation(); if (!G || G.phase !== 'plan') return; setPing(!pinging); });
   const mini = document.createElement('canvas'); mini.id = 'mini'; mini.width = 192; mini.height = 108; mini.setAttribute('aria-hidden', 'true'); $('wrap').appendChild(mini);
 
   // ---------------------------------------------------------------- planning
@@ -46,13 +51,14 @@ window.PUI = (() => {
     if (!G || G.phase !== 'plan') return;
     const s = me(), p = s.plan, w = worldOf(e), i = Math.round((w.x - OX) / T), j = Math.round((w.y - OY) / T);
     drag = { x: e.clientX, y: e.clientY, moved: false };
+    if (pinging) { drag = null; setPing(false); if (i >= 0 && j >= 0 && i < COLS && j < ROWS) { ping(s.name, i, j); if (window.NET && NET.ping) NET.ping(i, j); if (navigator.vibrate) try { navigator.vibrate(20); } catch (err) {} } return; }
     if (mode === 'target') {
       if (p.card === 'throw') {
         if (canThrow(p.i, p.j, i, j)) { p.throwAt = [i, j]; mode = 'move'; }
         else say(walk(i, j) && Math.hypot(i - p.i, j - p.j) <= 4.3 ? 'A wall is in the way.' : 'Too far. Pick a glowing square.', 2);
-      } else if (p.card === 'sig') {
-        const g = SIG[s.name];
-        if (sigOk(s.name, p.i, p.j, i, j)) { p.sig = { t: g.t, at: [i, j] }; mode = 'move'; }
+      } else if (isSig(p.card)) {
+        const f = sigFrom(s, p), g = SIG[f];
+        if (sigOk(f, p.i, p.j, i, j)) { p.sig = { t: g.t, from: f, at: [i, j] }; mode = 'move'; }
         else say('Pick one of the glowing squares.', 2);
       }
       return render();
@@ -111,10 +117,13 @@ window.PUI = (() => {
     const spot = HIDES[key(p.i, p.j)];
     if (spot) out.push({ id: 'hide', title: 'Hide', desc: 'Hide ' + (spot.startsWith('the') ? 'in ' : '') + spot + '. Torch off.', cost: loud ? 'Safe only if you get there quietly' : 'Silent', ok: true });
     out.push({ id: 'throw', title: 'Throw a bottle', desc: s.bottles ? 'Then tap where it lands. Never through a wall.' : 'You have no bottles. Pick one up first.', cost: s.bottles ? 'Loud where it lands · ' + s.bottles + ' left' : 'None left', ok: s.bottles > 0, warm: true });
-    const g = SIG[s.name];
-    out.push({ id: 'sig', title: g.name.charAt(0) + g.name.slice(1).toLowerCase(), desc: g.text, cost: s.charges > 0 ? g.cost + ' · ' + s.charges + (s.charges === 1 ? ' charge' : ' charges') : 'No charges. Each key found gives one back.', ok: s.charges > 0, gold: true, warm: /loud|bright|bang/i.test(g.cost) });
+    for (const f of sigsOf(s.name)) { const g = SIG[f];
+    out.push({ id: f === s.name ? 'sig' : 'sig:' + f, title: g.name.charAt(0) + g.name.slice(1).toLowerCase() + (f === s.name ? '' : ' (' + f + "'s)"), desc: g.text, cost: s.charges > 0 ? g.cost + ' · ' + s.charges + (s.charges === 1 ? ' charge' : ' charges') : 'No charges. Each key found gives one back.', ok: s.charges > 0, gold: true, warm: /loud|bright|bang/i.test(g.cost) }); }
     return out;
   }
+  // the signature card: 'sig' is your own move, 'sig:Leo' is the one you borrow with two players
+  const isSig = id => !!id && (id === 'sig' || id.startsWith('sig:'));
+  const sigFrom = (s, p) => p.card && p.card.startsWith('sig:') ? p.card.slice(4) : s.name;
   function pick(id) {
     const s = me(), p = s.plan;
     p.hide = false; p.throwAt = null; p.sig = null; p.knock = false; p.power = null; p.chill = null; p.act = null; mode = 'move'; p.card = id; p.cardPicked = true;
@@ -124,7 +133,7 @@ window.PUI = (() => {
     else if (id.startsWith('chill:')) { p.power = 'chill'; p.chill = id.slice(6); }
     else if (id === 'flicker') p.power = 'flicker';
     else if (id === 'throw') mode = 'target';
-    else if (id === 'sig') { const g = SIG[s.name]; if (g.t === 'hush') p.sig = { t: 'hush' }; else mode = 'target'; }
+    else if (isSig(id)) { const f = sigFrom(s, p), g = SIG[f]; if (g.t === 'hush') p.sig = { t: 'hush', from: f }; else mode = 'target'; }
     if (mode === 'target' && navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
     render();
   }
@@ -146,8 +155,8 @@ window.PUI = (() => {
     else if (p.card && p.card.startsWith('chill:')) a += ', then chills ' + p.chill + '. Their steps are silent.';
     else if (p.card === 'flicker') a += ', then flickers the lights on.';
     else if (p.card === 'throw') a += p.throwAt ? ', then throws a bottle into ' + where(p.throwAt[0], p.throwAt[1]) + '.' : '. Now tap where the bottle lands.';
-    else if (p.card === 'sig') {
-      const g = SIG[s.name];
+    else if (isSig(p.card)) {
+      const g = SIG[sigFrom(s, p)];
       if (g.t === 'hush') a += ', then hushes everyone near.';
       else if (!p.sig) a += g.t === 'slam' ? '. Now tap the square beside you to bar.' : '. Now tap where the ' + g.short.toLowerCase() + ' goes.';
       else a += g.t === 'flare' ? ', then lights a flare in ' + where(p.sig.at[0], p.sig.at[1]) + '.' : g.t === 'decoy' ? ', then sets a decoy ticking in ' + where(p.sig.at[0], p.sig.at[1]) + '.' : ', then slams a barricade beside ' + (s.name === 'Leo' ? 'him' : 'them') + '.';
@@ -155,7 +164,7 @@ window.PUI = (() => {
     if (!s.ghost && p.card !== 'hide') a += G.hx && G.hx.draft === G.round ? ' The draft blows your torch out this round.' : p.torch ? ' Torch on: drag the map to point it.' : ' Torch off.';
     return a;
   }
-  const ready = () => { const s = me(), p = s.plan; return p.chosen && mode !== 'target' && !(p.card === 'throw' && !p.throwAt) && !(p.card === 'sig' && !p.sig); };
+  const ready = () => { const s = me(), p = s.plan; return p.chosen && mode !== 'target' && !(p.card === 'throw' && !p.throwAt) && !(isSig(p.card) && !p.sig); };
 
   // ---------------------------------------------------------------- hints
   // round 1: one step at a time, in the plan line (never over the map). Later: a hint the first time something new is near.
@@ -242,9 +251,9 @@ window.PUI = (() => {
       sq(c, i, j, q ? 'rgba(236,230,216,0.22)' : 'rgba(224,150,60,0.28)', q ? 'rgba(236,230,216,0.7)' : 'rgba(240,160,70,0.9)', !q);
     }
     if (mode === 'target') {
-      const g = SIG[s.name];
+      const sf = sigFrom(s, p);
       for (let i = p.i - 7; i <= p.i + 7; i++) for (let j = p.j - 7; j <= p.j + 7; j++) {
-        const ok = p.card === 'throw' ? canThrow(p.i, p.j, i, j) : sigOk(s.name, p.i, p.j, i, j);
+        const ok = p.card === 'throw' ? canThrow(p.i, p.j, i, j) : sigOk(sf, p.i, p.j, i, j);
         if (ok) sq(c, i, j, `rgba(79,179,189,${0.18 + 0.12 * pulse})`, 'rgba(79,179,189,0.85)');
       }
     }
