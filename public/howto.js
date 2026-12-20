@@ -55,9 +55,11 @@ window.HOWTO = (() => {
     await wait(11000); if (stale()) return; if (skipped) return finish();
     // part 2: the phone, shown on the TV, so nobody has to learn it from their own small screen
     step = 2; tell();
+    // what to look at in each picture: the squares, the cards, the lock button (filling up)
+    const HL = ['<i class="hl" style="left:20%;top:9%;width:62%;height:33%"></i>', '<i class="hl" style="left:2%;top:47%;width:95%;height:29%"></i>', '<i class="hl fill" style="left:31%;top:88%;width:66%;height:8%"></i>'];
     const P = [['Tap a lit square', 'That is where you go. Pale squares are quiet, orange ones are loud.'], ['Pick what to do', 'Sneak, hide, throw a bottle, search, or use your special move.'], ['Hold to lock in', 'Hold the big button until it fills. Then watch the TV.']];
     for (let k = 0; k < 3; k++) {
-      show('ON YOUR PHONE', '<span class="howPhones">' + P.map(([t, d], n) => `<span class="howPhone${n <= k ? ' on' : ''}${n === k ? ' now' : ''}"><img src="howto_phone${n + 1}.jpg" alt=""><b>${n + 1}. ${t}</b><i>${d}</i></span>`).join('') + '</span><br><small>Your phone also shows these steps in round 1.</small>');
+      show('ON YOUR PHONE', '<span class="howPhones">' + P.map(([t, d], n) => `<span class="howPhone${n <= k ? ' on' : ''}${n === k ? ' now' : ''}"><span class="howImg"><img src="howto_phone${n + 1}.jpg" alt="">${HL[n]}</span><b>${n + 1}. ${t}</b><i>${d}</i></span>`).join('') + '</span><br><small>Your phone also shows these steps in round 1.</small>');
       await wait(k === 2 ? 6500 : 5000); if (stale()) return; if (skipped) return finish(); if (step !== 2) break;
     }
     step = 3; tell(); await scene(id); if (stale()) return; if (skipped) return finish();

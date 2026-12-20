@@ -29,6 +29,13 @@
   .howPhone.on { opacity: 0.75; } .howPhone.now { opacity: 1; transform: scale(1.06); }
   .howPhone img { width: 100%; border: 3px solid #3a332a; border-radius: 16px; }
   .howPhone.now img { border-color: #f0d27a; }
+  .howImg { position: relative; display: block; width: 100%; } .howImg img { display: block; }
+  .howImg .hl { position: absolute; border: 3px solid #f0d27a; border-radius: 8px; box-shadow: 0 0 0 9999px rgba(0,0,0,0.45), 0 0 18px #f0d27a; opacity: 0; transition: opacity 0.4s; }
+  .howPhone.now .hl { opacity: 1; animation: hlPulse 1.4s ease-in-out infinite; }
+  .howImg .hl.fill { background: linear-gradient(90deg, rgba(240,210,122,0.55) 0 50%, transparent 50%); background-size: 200% 100%; animation: hlFill 2s linear infinite; }
+  .howImg { overflow: hidden; border-radius: 16px; }
+  @keyframes hlPulse { 50% { box-shadow: 0 0 0 9999px rgba(0,0,0,0.45), 0 0 4px #f0d27a; } }
+  @keyframes hlFill { from { background-position: 100% 0; } to { background-position: 0 0; } }
   .howPhone b { margin-top: 0.8vh; color: #f0d27a; font-size: clamp(14px, 2.2vh, 30px); } .howPhone i { font-style: normal; font-size: clamp(12px, 1.8vh, 24px); opacity: 0.85; }
   #event b { color: #d9553a; font-weight: 600; letter-spacing: 1px; }
   #whisper { position: absolute; left: 10px; right: 10px; bottom: 6px; font: 400 clamp(13px, 3.1vw, 19px) 'Special Elite', monospace; color: #d9553a; pointer-events: none; min-height: 1.3em; }
