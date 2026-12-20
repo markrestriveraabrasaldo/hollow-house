@@ -222,15 +222,15 @@ async function takeHappen(s) {
   else if (h.t === 'draft') { G.hx.draft = G.round + 1; say(s.name + ' opens the window. Next round everyone moves further, in the dark.', 3.5); }
   else if (h.t === 'prints') { G.hx.seeAll = G.round + 2; G.hx.rush = G.round + 1; say(s.name + ' follows the prints. Every creature shows for 2 rounds, but they hurry.', 3.5); }
   else if (h.t === 'door') {
-    const shut = DOORWAYS.map((_, k) => k).filter(k => !G.doors.includes(k) && !NEVER.includes(k) && !(G.sealed && WING_DOORS.includes(k))), was = G.doors.slice();
+    let moved = false; const shut = DOORWAYS.map((_, k) => k).filter(k => !G.doors.includes(k) && !NEVER.includes(k) && !(G.sealed && WING_DOORS.includes(k))), was = G.doors.slice();
     for (let tries = 0; tries < 40; tries++) {
       const add = shut[Math.random() * shut.length | 0], drop = was[Math.random() * was.length | 0], nd = was.filter(k => k !== drop).concat(add === undefined ? [] : [add]).sort((a, b) => a - b);
       if (PAIRS.some(([a, b]) => nd.includes(a) && nd.includes(b))) continue;
       applyDoors(nd, G.sealed); const spots = [...G.surv.map(q => q.body || [q.i, q.j]), ...G.surv.map(q => [q.i, q.j]), ...[G.lis, G.sta, ...G.items, ...G.drawers].map(q => [q.i, q.j])];
-      if (worstTrap() <= 3 && !spots.some(([a, b]) => !walk(a, b))) { G.doors = nd; break; }
+      if (worstTrap() <= 3 && !spots.some(([a, b]) => !walk(a, b))) { G.doors = nd; moved = true; break; }
       applyDoors(was, G.sealed);
     }
-    out.push(noisy(4)); G.noise = Math.min(12, G.noise + 1); say(s.name + ' forces the door. Somewhere else, another one slams shut.', 3.5);
+    out.push(noisy(4)); G.noise = Math.min(12, G.noise + 1); say(moved ? s.name + ' forces the door. Somewhere else, another one slams shut.' : s.name + ' forces the door, but it will not budge.', 3.5);
   }
   else if (h.t === 'cry') { G.candles++; out.push(noisy(3)); say(s.name + ' finds a candle where the crying was.', 3.5); }
   else if (h.t === 'pills') { s.charges = Math.min(MAXCH, (s.charges || 0) + 1); out.push(noisy(2)); say(s.name + ' takes the pills. One charge back.', 3.5); }
