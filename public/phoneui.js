@@ -16,13 +16,14 @@ window.PUI = (() => {
     <div id="cards"></div>
     <div id="planLine" role="status"></div>
     <div id="lockRow">
-      <button id="chgSq" class="ghost">CHANGE SQUARE</button>
       <button id="torchSw" class="ghost" aria-pressed="true">TORCH ON</button>
       <button id="bHold"><span id="holdFill"></span><span id="holdText">PICK A SQUARE</span></button>
     </div>`;
   bar.parentNode.insertBefore(box, bar.nextSibling);
   bar.style.display = 'none';
   const here = document.createElement('div'); here.id = 'here'; $('wrap').appendChild(here);
+  // CHANGE SQUARE sits on the map, beside PING, so the lock row keeps room for HOLD TO LOCK IN
+  const chg = document.createElement('button'); chg.id = 'chgSq'; chg.className = 'ghost'; chg.textContent = 'CHANGE SQUARE'; $('wrap').appendChild(chg);
   // the signal: tap PING, then a square, and a ring with your name shows there on the TV and every phone
   const pingBtn = document.createElement('button'); pingBtn.id = 'pingBtn'; pingBtn.className = 'ghost'; pingBtn.textContent = 'PING'; pingBtn.setAttribute('aria-pressed', 'false'); $('wrap').appendChild(pingBtn);
   let pinging = false;

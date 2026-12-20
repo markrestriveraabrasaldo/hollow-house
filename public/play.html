@@ -91,7 +91,8 @@
   .howBtns { display: flex; gap: 10px; justify-content: center; } .howBtns button { min-width: 120px; min-height: 48px; }
   #planLine { min-height: 2.6em; font-size: 13px; line-height: 1.4; color: #ece6da; background: #15120d; border-radius: 8px; padding: 8px 10px; }
   #lockRow { display: flex; gap: 8px; }
-  #torchSw, #chgSq { flex: 0 0 auto; font-size: 12px; padding: 8px 10px; }
+  #torchSw { flex: 0 0 auto; font-size: 12px; padding: 8px 10px; }
+  #chgSq { position: absolute; right: 8px; bottom: 10px; z-index: 5; font-size: 12px; padding: 8px 12px; min-height: 40px; background: rgba(0,0,0,0.7); }
   #bHold { position: relative; flex: 1; overflow: hidden; font-size: 16px; letter-spacing: 2px; min-height: 54px; touch-action: none; }
   #bHold #holdFill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #d9553a; }
   #bHold #holdText { position: relative; }
@@ -191,7 +192,7 @@
   <p><b>The Listener</b> is blind. It crawls to the loudest sound of the round, three squares at a time. If nothing made noise it only takes someone standing right beside it.</p>
   <p><b>The Stalker</b> walks one square toward the nearest survivor, two when the house is loud, but not in a round that starts with a torch pointed at it.</p>
   <p><b>Start</b>: the team wakes up together in a random room. The creatures start somewhere else, never right beside you.</p>
-  <p><b>Win</b> by finding the keys you need (2 with two players, 3 with more) and getting every living survivor to the front door, marked in green. Walk over keys and bottles to pick them up, or search a drawer: some keys are shut inside. With two players the bedroom is boarded up.</p>
+  <p><b>Win</b> by finding the keys you need (2 with two players, 3 with more) and getting every living survivor to the front door, marked in green. Walk over keys and bottles to pick them up, or search a drawer: some keys are shut inside.</p>
   <p><b>House events</b>: now and then something happens somewhere in the house, marked in pink. It is a trade. Nobody has to go. Anyone who wants it walks onto it or beside it and picks its card.</p>
   <p><b>The house</b>: loose boards are always loud. The fuse box lights the hallway and foyer for 3 rounds, loudly. The radio plays for 3 rounds and draws the Listener. A light holds the Stalker for 2 rounds, then it lunges. Each revive burns a candle. Ghosts have a few knocks; each key found gives one back.</p>
   <p><b>Skills.</b> Dad sees any creature within three squares, even in the dark. Mia moves two squares in silence and starts with two bottles. Leo moves up to four squares and picks up anything he passes. Mom revives from three squares away.</p>
