@@ -64,6 +64,9 @@
   #layers input { accent-color: #d9553a; margin-right: 6px; }
   #status { position: absolute; left: 0; right: 0; bottom: 64px; display: flex; gap: 10px 22px; justify-content: center; flex-wrap: wrap; font: 600 14px 'IBM Plex Mono', monospace; letter-spacing: 0.08em; pointer-events: auto; padding: 0 12px; }
   #status button { font-size: 12px; padding: 6px 10px; }
+  #status .stl { color: #6f675b; font-weight: 400; letter-spacing: 0.2em; white-space: nowrap; }
+  #status .stn { font: 400 1.6em 'Special Elite', serif; letter-spacing: 0.08em; margin-left: 0.4em; vertical-align: -0.1em; }
+  #status .stw { color: #b8382a; }
   #net { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); color: #d9553a; font: 600 13px 'IBM Plex Mono', monospace; z-index: 50; text-shadow: 0 1px 3px #000; }
   .seats { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 18px; }
   .seat { border: 2px solid; padding: 8px 14px; font: 600 14px 'IBM Plex Mono', monospace; letter-spacing: 0.1em; background: transparent; }
@@ -91,7 +94,7 @@
   #round, #keys { font-size: clamp(12px, 2vh, 26px); }
   #event { top: clamp(40px, 9vh, 110px); font-size: clamp(12px, 2vh, 26px); }
   #whisper { font-size: clamp(16px, 3.2vh, 42px); bottom: 4.5vh; }
-  #status { font-size: clamp(14px, 2vh, 26px); bottom: auto; top: 2vh; left: 20%; right: 20%; }
+  #status { font-size: clamp(12px, 1.6vh, 22px); bottom: auto; top: 2vh; left: 18%; right: 18%; gap: 8px 3em; align-items: center; }
   #cover h2 { font-size: clamp(28px, 7vh, 90px); }
   #cover p { font-size: clamp(14px, 2.3vh, 30px); max-width: 44em; }
   #cover button, #status button { font-size: clamp(14px, 2.2vh, 28px); }

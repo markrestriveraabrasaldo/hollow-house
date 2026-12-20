@@ -252,10 +252,11 @@ window.NET = (() => {
     const sendState = () => { if (G && G.phase === 'waiting') raw({ t: 'send', to: '*', msg: { t: 'plan', state: pack(), round: G.round } }); };
     const status = () => {
       if (!G || G.phase !== 'waiting') { $('status').innerHTML = ''; return; }
-      const rows = G.surv.map(s => {
-        const off = !players.includes(s.name), done = s.locked;
-        return `<span style="color:${done ? s.color : '#6d685c'}">${s.name.toUpperCase()} ${done ? 'IS READY' : off ? 'HAS NO PHONE' : 'IS CHOOSING'}${s.ghost ? ' (ghost)' : ''}</span>`;
-      }).join('');
+      // two short lists: who has locked in, in their colour, and who is still deciding, in red
+      const tag = s => s.name.toUpperCase() + (s.ghost ? ' (ghost)' : '') + (!s.locked && !players.includes(s.name) ? ' (no phone)' : '');
+      const done = G.surv.filter(s => s.locked), open = G.surv.filter(s => !s.locked);
+      const rows = (done.length ? `<span class="stl">READY <span class="stn">${done.map(s => `<span style="color:${s.color}">${tag(s)}</span>`).join(', ')}</span></span>` : '')
+        + (open.length ? `<span class="stl">STILL DECIDING <span class="stn stw">${open.map(tag).join(', ')}</span></span>` : '');
       const missing = G.surv.filter(s => !s.locked).length;
       $('status').innerHTML = rows + (missing && missing < G.surv.length ? '<button id="skip" class="ghost">SKIP THE REST</button>' : '');
       const sk = $('skip'); if (sk) sk.onclick = () => { for (const s of G.surv) if (!s.locked) stay(s); check(); };
