@@ -260,9 +260,10 @@ function newGame(names) {
     const clear = (i, j) => walk(i, j) && !fixed.has(key(i, j)) && !HIDES[key(i, j)] && !inExit({ i, j }) && room(px(i), py(j)) !== 'foyer';
     const by = {}; for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) if (clear(i, j)) (by[room(px(i), py(j))] ||= []).push([i, j]);
     for (let t = 0; t < 60; t++) {
-      const r = rnd(Object.keys(by)), c = rnd(by[r]), b = bfs(c[0], c[1], 2), cl = Object.keys(b.dist).map(k => k.split(',').map(Number)).filter(([i, j]) => clear(i, j)).sort((a, z) => b.dist[key(...a)] - b.dist[key(...z)]).slice(0, 4);
+      const r = rnd(Object.keys(by)), c = rnd(by[r]), b = bfs(c[0], c[1], 2), cl = Object.keys(b.dist).map(k => k.split(',').map(Number)).filter(([i, j]) => clear(i, j) && room(px(i), py(j)) === r).sort((a, z) => b.dist[key(...a)] - b.dist[key(...z)]).slice(0, 4);
       if (cl.length < 4) continue;
       const d = bfs(c[0], c[1], 80).dist; if (Object.values(d).filter(v => v >= 16).length < 25) continue;
+      if (Object.entries(d).some(([k, v]) => v < 6 && inExit({ i: +k.split(',')[0], j: +k.split(',')[1] }))) continue;
       starts.splice(0, 4, ...cl); break;
     }
   }
