@@ -159,9 +159,9 @@ const SKILL = {
 // each survivor's signature move: used with a charge, and it changes the house (light, noise, a way through, the
 // team's footsteps), never one creature. Charges: 3 each in a game of 1 or 2, else 2; every key found gives one back.
 const SIG = {
-  Dad: { t: 'flare', name: 'FLARE', short: 'Flare', text: 'Light a 3 by 3 area for 2 rounds. Everyone sees what is in it.', cost: 'Bright, and a little loud', range: 4, sight: true },
+  Dad: { t: 'flare', name: 'FLARE', short: 'Flare', text: 'Light a 5 by 5 area for 2 rounds. Everyone sees what is in it.', cost: 'Bright, and a little loud', range: 4, sight: true },
   Mia: { t: 'decoy', name: 'DECOY', short: 'Decoy', text: 'A ticking noise up to 6 squares away, even through walls.', cost: 'Loud, but far from you', range: 6, sight: false },
-  Leo: { t: 'slam', name: 'SLAM', short: 'Slam', text: 'Bar one square beside where you stop. Nothing gets through for 2 rounds.', cost: 'Loud bang', range: 1, sight: false },
+  Leo: { t: 'slam', name: 'SLAM', short: 'Slam', text: 'Bar one square beside where you stop. Nothing gets through for 3 rounds.', cost: 'Loud bang', range: 1, sight: false },
   Mom: { t: 'hush', name: 'HUSH', short: 'Hush', text: 'You and anyone within 2 squares move silently. Noise drops by 3.', cost: 'Silent', range: 0, sight: false },
 };
 const MAXCH = 3;
@@ -267,7 +267,8 @@ function newGame(names) {
   const busy = new Set([...starts, FUSE, RADIO, ...items.map(t => [t.i, t.j]), ...drawers.map(d => [d.i, d.j]), ...Object.keys(HIDES).map(k => k.split(',').map(Number)), ...DOORWAYS.filter(d => d.walk).map(d => d.walk)].map(([i, j]) => key(i, j)));
   const floorSq = []; for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) if (walk(i, j) && !busy.has(key(i, j)) && !(j >= 9 && i >= 8 && i <= 15)) floorSq.push([i, j]);
   const creaks = floorSq.sort(() => Math.random() - 0.5).slice(0, 6);
-  const ls = [[25, 5], [17, 5], [16, 4]].find(([i, j]) => walk(i, j));
+  // the Listener starts far from the foyer: in the bedroom wing, or the far corner of the living room when the wing is boarded up
+  const ls = [[25, 5], [8, 1], [17, 5], [16, 4]].find(([i, j]) => walk(i, j));
   G = {
     extra: use.length === 2 ? Object.fromEntries(use.map((p, n) => [p[0], PEOPLE.filter(q => !names || !names.includes(q[0])).map(q => q[0])[n]])) : null,
     round: 1, phase: 'cover', cur: 0, mode: 'move', noise: 0, keys: 0, event: null, busy: false,
@@ -285,7 +286,7 @@ function rollEvent() {
   const dl = DOORS.map((d, n) => n).filter(n => walk(DOORS[n][0], DOORS[n][1]));
   G.event = G.round === 1 ? null : r < 0.3 ? { t: 'flicker', text: 'The torches are dying. Every beam is short this round.' } : r < 0.55 ? { t: 'slam', door: dl[Math.random() * dl.length | 0], text: 'Somewhere a door will slam. It will be heard.' } : null;
   if (G.happen && --G.happen.left <= 0) { say('The ' + HAPPEN[G.happen.t].name.toLowerCase().replace(/^an? /, '') + ' fades. Nobody went.', 3); G.lastHappen = G.round; G.happen = null; }
-  if (!G.happen && G.round >= 3 && G.round - (G.lastHappen || 0) >= 2 && Math.random() < 0.4) spawnHappen();
+  if (!G.happen && G.round >= 2 && G.round - (G.lastHappen || 0) >= 2 && Math.random() < 0.4) spawnHappen();
   showEvent();
 }
 function showEvent() { $('event').innerHTML = [G.event ? '<b>THIS ROUND</b> ' + G.event.text : '', happenText()].filter(Boolean).join('<br>'); }
@@ -527,7 +528,7 @@ async function reveal() {
     const g = sigOf(s); if (!g || g.t === 'hush' || !g.at || !sigOk(g.from || s.name, s.i, s.j, g.at[0], g.at[1])) continue;
     const [ti, tj] = g.at, tx = px(ti), ty = py(tj); s.charges--;
     if (g.t === 'flare') {
-      G.flares.push({ i: ti, j: tj, left: 2 }); tone('sawtooth', 180, 900, 0.5, 0.12, tx); hiss(0.6, 0.25, 2400, 'highpass', tx);
+      G.flares.push({ i: ti, j: tj, left: 2, r: 2, sig: 1 }); tone('sawtooth', 180, 900, 0.5, 0.12, tx); hiss(0.6, 0.25, 2400, 'highpass', tx);
       ring(tx, ty); noises.push({ i: ti, j: tj, v: 3, who: 'flare' }); G.noise = Math.min(12, G.noise + 1);
       say(s.name + ' lights a flare in the ' + room(tx, ty) + '.', 3);
     } else if (g.t === 'decoy') {
@@ -535,8 +536,8 @@ async function reveal() {
       ring(tx, ty, true); noises.push({ i: ti, j: tj, v: 6, who: 'decoy' }); G.noise = Math.min(12, G.noise + 1);
       say('Something starts ticking in the ' + room(tx, ty) + '.', 3);
     } else if (g.t === 'slam') {
-      G.blocks.push({ i: ti, j: tj, left: 2 }); tone('sine', 110, 40, 0.3, 1.0, tx); hiss(0.12, 0.9, 400, 'lowpass', tx);
-      ring(s.x, s.y, true); noises.push({ i: s.i, j: s.j, v: 3, who: 'slam' }); G.noise = Math.min(12, G.noise + 1);
+      G.blocks.push({ i: ti, j: tj, left: 3 }); tone('sine', 110, 40, 0.3, 1.0, tx); hiss(0.12, 0.9, 400, 'lowpass', tx);
+      ring(tx, ty, true); noises.push({ i: ti, j: tj, v: 3, who: 'slam' }); G.noise = Math.min(12, G.noise + 1);
       say(s.name + ' slams a barricade into place. Nothing gets through.', 3);
     }
     hud(); await sleep(1500);

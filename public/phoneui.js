@@ -268,7 +268,7 @@ window.PUI = (() => {
     }
     if (p.sig && p.sig.at) {
       const [i, j] = p.sig.at;
-      if (p.sig.t === 'flare') { c.fillStyle = 'rgba(255,140,90,0.22)'; c.fillRect(px(i) - T * 1.5, py(j) - T * 1.5, T * 3, T * 3); c.strokeStyle = '#f0a35a'; c.lineWidth = 1.5; c.strokeRect(px(i) - T * 1.5, py(j) - T * 1.5, T * 3, T * 3); }
+      if (p.sig.t === 'flare') { c.fillStyle = 'rgba(255,140,90,0.22)'; c.fillRect(px(i) - T * 2.5, py(j) - T * 2.5, T * 5, T * 5); c.strokeStyle = '#f0a35a'; c.lineWidth = 1.5; c.strokeRect(px(i) - T * 2.5, py(j) - T * 2.5, T * 5, T * 5); }
       else if (p.sig.t === 'decoy') { X(i, j, '#e3b65a'); c.strokeStyle = 'rgba(227,182,90,0.4)'; c.beginPath(); c.arc(px(i), py(j), 150, 0, 7); c.stroke(); }
       else sq(c, i, j, 'rgba(107,74,42,0.7)', '#c79a5a');
     }
