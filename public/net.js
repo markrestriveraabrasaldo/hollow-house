@@ -142,12 +142,12 @@ window.NET = (() => {
     s: G.surv.map(q => [q.name, q.i, q.j, r2(q.ang), q.torch ? 1 : 0, q.alive ? 1 : 0, q.hidden ? 1 : 0, q.bottles, q.ghost ? 1 : 0, q.body, q.charges, q.knocks]),
     fl: G.flares, bk: G.blocks,
     // the house: what a phone may know (a drawer's contents stay on the TV until someone opens it)
-    h: { need: G.need, kt: G.keysTotal, c: G.candles, se: G.sealed ? 1 : 0, dw: G.drawers.map(d => [d.i, d.j, d.open ? 1 : 0, d.shown ? 1 : 0]), cr: G.creaks, fu: G.fuse, ra: [G.radio.left, G.radio.uses], sh: G.sta.held || 0, hp: G.happen, hx: G.hx, mu: G.music, lc: G.lastChill || null, lf: G.lastFlick || null },
+    h: { need: G.need, kt: G.keysTotal, c: G.candles, se: G.sealed ? 1 : 0, dw: G.drawers.map(d => [d.i, d.j, d.open ? 1 : 0, d.shown ? 1 : 0]), cr: G.creaks, fu: G.fuse, ra: [G.radio.left, G.radio.uses], sh: G.sta.held || 0, hp: G.happen, hx: G.hx, mu: G.music, lc: G.lastChill || [], lf: G.lastFlick || [] },
     dr: G.doors, it: G.items.map(q => [q.t, q.i, q.j]), l: [G.lis.i, G.lis.j, r2(G.lis.rot)], st: [G.sta.i, G.sta.j, r2(G.sta.rot)] });
   const unpack = d => {
     newGame(d.s.map(q => q[0]));
     G.round = d.r; G.noise = d.n; G.keys = d.k; G.event = d.e;
-    const h = d.h || {}; if (h.need) { G.need = h.need; G.keysTotal = h.kt; G.candles = h.c; G.sealed = !!h.se; G.drawers = h.dw.map(([i, j, open, shown]) => ({ i, j, open: !!open, has: null, shown: !!shown })); G.happen = h.hp || null; G.hx = h.hx || {}; G.music = h.mu || null; G.creaks = h.cr; G.fuse = h.fu; G.radio = { left: h.ra[0], uses: h.ra[1] }; G.sta.held = h.sh; G.lastChill = h.lc || null; G.lastFlick = h.lf || null; }
+    const h = d.h || {}; if (h.need) { G.need = h.need; G.keysTotal = h.kt; G.candles = h.c; G.sealed = !!h.se; G.drawers = h.dw.map(([i, j, open, shown]) => ({ i, j, open: !!open, has: null, shown: !!shown })); G.happen = h.hp || null; G.hx = h.hx || {}; G.music = h.mu || null; G.creaks = h.cr; G.fuse = h.fu; G.radio = { left: h.ra[0], uses: h.ra[1] }; G.sta.held = h.sh; G.lastChill = h.lc || []; G.lastFlick = h.lf || []; }
     G.doors = d.dr || [0, 1, 2, 3]; applyDoors(G.doors, G.sealed);
     d.s.forEach(([name, i, j, ang, torch, alive, hidden, bottles, ghost, body, charges, knocks]) => {
       const q = G.surv.find(z => z.name === name); Object.assign(q, { i, j, x: px(i), y: py(j), ang, torch: !!torch, alive: !!alive, hidden: !!hidden, bottles, ghost: !!ghost, body, charges: charges ?? q.charges, knocks: knocks ?? q.knocks });
@@ -379,7 +379,7 @@ window.NET = (() => {
           return;
         }
         if (firstGhost) sessionStorage[ghostKey] = '1';
-        cover('ROUND ' + m.round, (G.surv[k].ghost ? 'You are a ghost. You can see creatures near you, so scout for the others. KNOCK pulls the Listener toward you.' : SKILL[name][0] + '. ' + SKILL[name][1]) + '<br><br>Hide your screen from the others.', 'I AM READY', G.surv[k].color);
+        cover('ROUND ' + m.round, (G.surv[k].ghost ? 'You are a ghost. Nothing can hurt you, and you see creatures near you. Haunt to help: KNOCK draws whatever hunts by sound, CHILL makes a friend next to you move silently, FLICKER lights the squares around you.' : SKILL[name][0] + '. ' + SKILL[name][1]) + '<br><br>Hide your screen from the others.', 'I AM READY', G.surv[k].color);
         $('tip').textContent = tip(); G.phase = 'cover'; hud();
         if (navigator.vibrate) try { navigator.vibrate(60); } catch (e) {}
       } else if (m.t === 'howto') {

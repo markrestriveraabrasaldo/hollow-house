@@ -95,8 +95,8 @@ window.PUI = (() => {
       const h = s.knocks > 0, left = ' · ' + s.knocks + (s.knocks === 1 ? ' haunt' : ' haunts') + ' left', none = 'No haunts left. One comes back every second round.';
       out.push({ id: 'knock', title: 'Knock', desc: 'Bang on the wall where you end up. Whatever hunts by sound comes to look.', cost: h ? 'A noise' + left : none, ok: h, warm: true });
       const near = chillable(s, p.i, p.j);
-      for (const f of near) out.push({ id: 'chill:' + f.name, title: 'Chill ' + f.name, desc: f.name + ' is next to where you end up. Breathe cold on them: whatever they do this round makes no sound, even running.', cost: h ? 'Silent' + left : none, ok: h, gold: true });
-      if (!near.length && G.surv.some(o => o.alive && !o.ghost)) out.push({ id: 'chill', title: 'Chill a friend', desc: G.lastChill && G.surv.filter(o => o.alive && !o.ghost).every(o => o.name === G.lastChill) ? G.lastChill + ' was chilled last round. Not two rounds running.' : 'End next to a friend to make their move silent this round.', cost: 'Not here', ok: false });
+      for (const f of near) out.push({ id: 'chill:' + f.name, title: 'Chill ' + f.name, desc: f.name + ' is next to where you end up. Breathe cold on them: their steps make no sound this round, even running or on a loose board. Bottles and the fuse are still loud.', cost: h ? 'Silent' + left : none, ok: h, gold: true });
+      if (!near.length && G.surv.some(o => o.alive && !o.ghost)) out.push({ id: 'chill', title: 'Chill a friend', desc: (rested => rested.length ? rested.join(' and ') + (rested.length > 1 ? ' were' : ' was') + ' chilled last round. Not two rounds running.' : 'End next to a friend to make their steps silent this round.')(G.surv.filter(o => o.alive && !o.ghost && (G.lastChill || []).includes(o.name) && Math.max(Math.abs(o.i - p.i), Math.abs(o.j - p.j)) <= 1).map(o => o.name)), cost: 'Not here', ok: false });
       const fo = flickOk(p.i, p.j);
       out.push({ id: 'flicker', title: 'Flicker the lights', desc: fo ? 'The lights come on two squares around you until the round ends. Whatever is caught in them shows, and whatever moves in the dark is held.' : 'The lights here flickered last round. Pick another square.', cost: !fo ? 'Not here' : h ? 'Bright' + left : none, ok: h && fo, gold: true });
       return out;
@@ -143,7 +143,7 @@ window.PUI = (() => {
     else if (p.card === 'radio') a += ', then switches on the radio.';
     else if (p.card === 'event') a += ', then: ' + (G.happen ? HAPPEN[G.happen.t].card.toLowerCase() : 'the event') + '.';
     else if (p.card === 'knock') a += ', then knocks.';
-    else if (p.card && p.card.startsWith('chill:')) a += ', then chills ' + p.chill + '. Their move is silent.';
+    else if (p.card && p.card.startsWith('chill:')) a += ', then chills ' + p.chill + '. Their steps are silent.';
     else if (p.card === 'flicker') a += ', then flickers the lights on.';
     else if (p.card === 'throw') a += p.throwAt ? ', then throws a bottle into ' + where(p.throwAt[0], p.throwAt[1]) + '.' : '. Now tap where the bottle lands.';
     else if (p.card === 'sig') {
@@ -162,7 +162,7 @@ window.PUI = (() => {
   const store = (k, v) => { try { if (v === undefined) return localStorage[k]; localStorage[k] = v; } catch (e) {} };
   const seenNew = () => { try { return JSON.parse(store('hhSeen') || '[]'); } catch (e) { return []; } };
   const NEWS = {
-    ghost: 'NEW: you are a ghost. Nothing can hurt you. Scout for the others and haunt: knock to draw a creature, chill a friend to make them silent, or flicker the lights.',
+    ghost: 'NEW: you are a ghost. Nothing can hurt you. Scout for the others and haunt: knock to draw a creature, chill a friend so their steps are silent, or flicker the lights.',
     search: 'NEW: a drawer. Search it to find what is inside: maybe a key.',
     event: 'NEW: a house event. Pick its gold card to take the trade, or leave it.',
     fuse: 'NEW: the fuse box. It lights the hallway and foyer for 3 rounds, but it is loud.',

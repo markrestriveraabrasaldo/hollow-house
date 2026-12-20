@@ -315,8 +315,8 @@ function sees(s, x, y) {
   return true;
 }
 // ghost powers: who a ghost could chill from a square, and where Flicker may go (not the same square two rounds running)
-const chillable = (g, i, j) => G.surv.filter(o => o.alive && !o.ghost && o.name !== G.lastChill && Math.max(Math.abs(o.i - i), Math.abs(o.j - j)) <= 1);
-const flickOk = (i, j) => G.lastFlick !== key(i, j);
+const chillable = (g, i, j) => G.surv.filter(o => o.alive && !o.ghost && !(G.lastChill || []).includes(o.name) && Math.max(Math.abs(o.i - i), Math.abs(o.j - j)) <= 1);
+const flickOk = (i, j) => !(G.lastFlick || []).includes(key(i, j));
 const inFlare = (x, y) => { const [i, j] = cellOf(x, y); return (G.flares || []).some(f => Math.abs(i - f.i) <= (f.r || 1) && Math.abs(j - f.j) <= (f.r || 1)); };
 const inFuse = (x, y) => G.fuse > 0 && LIT_BY_FUSE.includes(room(x, y));
 const litByAny = (x, y) => G.surv.some(s => sees(s, x, y)) || inFlare(x, y) || inFuse(x, y);
@@ -329,7 +329,7 @@ function startTurn() {
   const s = cur();
   G.phase = 'cover'; $('cover').style.display = 'flex';
   $('ctitle').textContent = 'PASS THE PHONE TO ' + s.name.toUpperCase(); $('ctitle').style.color = s.color;
-  $('ctext').textContent = s.ghost ? 'Round ' + G.round + '. You are a ghost. You can see creatures near you, so scout for the others. KNOCK to pull the Listener to you and away from them.' : 'Round ' + G.round + '. ' + SKILL[s.name][0] + '. ' + SKILL[s.name][1]; $('tip').textContent = tip(); $('go').textContent = 'I AM ' + s.name.toUpperCase();
+  $('ctext').textContent = s.ghost ? 'Round ' + G.round + '. You are a ghost. Nothing can hurt you, and you see creatures near you. Haunt to help: KNOCK draws whatever hunts by sound, CHILL makes a friend next to you move silently, FLICKER lights the squares around you.' : 'Round ' + G.round + '. ' + SKILL[s.name][0] + '. ' + SKILL[s.name][1]; $('tip').textContent = tip(); $('go').textContent = 'I AM ' + s.name.toUpperCase();
   buttons();
 }
 function beginPlan() {
@@ -338,7 +338,7 @@ function beginPlan() {
   s.reachB = bfs(s.i, s.j, range(s));
   camTo = { x: s.x, y: s.y, z: 2.4 }; MIA.x = s.x; MIA.y = s.y; PANW = 300;
   if (window.PUI) return PUI.begin(s);
-  say(s.ghost ? 'You are a ghost. Nothing can hurt you. Walk to find the creatures, then tell the others. KNOCK makes the Listener come to you.' : s.hidden ? 'You are hidden. Stay, or tap a square to come out.' : 'Tap a marked square to move, or lock in to stay where you are.', 99);
+  say(s.ghost ? 'You are a ghost. Nothing can hurt you, and you see creatures near you. Haunt to help: KNOCK draws whatever hunts by sound, CHILL makes a friend next to you move silently, FLICKER lights the squares around you.' : s.hidden ? 'You are hidden. Stay, or tap a square to come out.' : 'Tap a marked square to move, or lock in to stay where you are.', 99);
   buttons();
 }
 function buttons() {
@@ -443,12 +443,12 @@ async function reveal() {
   }
   for (const m of hushers) { m.charges--; G.noise = Math.max(0, G.noise - 3); }
   // ghosts: Chill makes a friend who starts beside where the ghost ends up silent this round
-  G.chilled = null;
+  G.chilled = [];
   for (const g of G.surv.filter(q => q.ghost && q.plan.power === 'chill' && q.knocks > 0)) {
-    const f = chillable(g, g.plan.i, g.plan.j).find(o => o.name === g.plan.chill); if (!f || G.chilled) continue;
-    g.knocks--; f.loud = f.creak = false; G.chilled = f.name;
+    const f = chillable(g, g.plan.i, g.plan.j).find(o => o.name === g.plan.chill); if (!f || G.chilled.includes(f.name)) continue;
+    g.knocks--; f.loud = f.creak = false; G.chilled.push(f.name);
     tone('sine', 880, 440, 1.2, 0.05, f.x); hiss(0.6, 0.08, 6000, 'highpass', f.x);
-    say(g.name + ' breathes cold on ' + f.name + '. Not a sound from ' + f.name + ' this round.', 3); hud();
+    say(g.name + ' breathes cold on ' + f.name + '. ' + f.name + "'s steps make no sound this round.", 3); hud(); await sleep(1500);
   }
   if (hushers.length) { say(hushers[0].name + ' hushes everyone near her. Not a sound.', 3); hud(); }
   const steps = Math.max(...movers.map(s => s.plan.path.length - 1), 0);
@@ -510,9 +510,9 @@ async function reveal() {
     say(g.name + ' knocks in the ' + room(g.x, g.y) + '. Something heard it.', 4); hud(); await sleep(1700);
   }
   // ghosts: Flicker lights two squares each way around the ghost until the round ends
-  G.flick = null;
+  G.flick = [];
   for (const g of G.surv.filter(q => q.ghost && q.plan.power === 'flicker' && q.knocks > 0 && flickOk(q.i, q.j))) {
-    g.knocks--; G.flares.push({ i: g.i, j: g.j, left: 1, r: 2, cold: 1 }); G.flick = key(g.i, g.j);
+    g.knocks--; G.flares.push({ i: g.i, j: g.j, left: 1, r: 2, cold: 1 }); G.flick.push(key(g.i, g.j));
     for (const at of [0, 0.12, 0.3]) hiss(0.05, 0.3, 3000, 'bandpass', g.x, at);
     say('The lights flicker on around ' + g.name + ' in the ' + room(g.x, g.y) + '.', 3.5); hud(); await sleep(1500);
   }
@@ -588,7 +588,7 @@ async function reveal() {
   if (G.hx.draft === G.round) for (const s of G.surv) if (s.alive && !s.hidden) s.torch = !!s.plan.torch;
   if (G.fuse > 0 && --G.fuse === 0) say('The fuse blows. The lights go out.', 3);
   // haunts come back slowly: one every second round, up to two (keys can push it to three)
-  G.lastChill = G.chilled || null; G.lastFlick = G.flick || null;
+  G.lastChill = G.chilled || []; G.lastFlick = G.flick || [];
   if (G.round % 2 === 0) for (const q of G.surv) if (q.ghost && q.knocks < 2) q.knocks++;
   for (const f of G.flares) f.left--; for (const b of G.blocks) b.left--;
   G.flares = G.flares.filter(f => f.left > 0); G.blocks = G.blocks.filter(b => b.left > 0);
