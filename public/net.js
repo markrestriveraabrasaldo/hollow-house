@@ -212,7 +212,7 @@ window.NET = (() => {
         if (m.msg && m.msg.t === 'menu') { if (['new', 'quit', 'vol', 'howto'].includes(m.msg.a) && m.name !== host()) return; if (window.MENU) MENU.apply(m.msg.a, m.name, m.msg); return; }
         if (m.msg && m.msg.t === 'start') { if (m.name === host() && (!G || G.phase === 'title' || G.phase === 'end') && players.length) { newGame(players.slice()); begin(); } return; }
         // a signal from a phone while planning: shown on the TV and every phone, at most one every 1.5 seconds each
-        if (m.msg && m.msg.t === 'ping') { const i = m.msg.i | 0, j = m.msg.j | 0, now = Date.now(); if (G && G.phase === 'waiting' && i >= 0 && j >= 0 && i < COLS && j < ROWS && now - (pingAt[m.name] || 0) > 1500) { pingAt[m.name] = now; ping(m.name, i, j); raw({ t: 'send', to: '*', msg: { t: 'ping', name: m.name, i, j } }); } return; }
+        if (m.msg && m.msg.t === 'ping') { const i = m.msg.i | 0, j = m.msg.j | 0, now = Date.now(); if (G && G.phase === 'waiting' && i >= 0 && j >= 0 && i < COLS && j < ROWS && now - (pingAt[m.name] || 0) > 1500) { pingAt[m.name] = now; ping(m.name, i, j); raw({ t: 'send', to: '*', keep: false, msg: { t: 'ping', name: m.name, i, j } }); } return; }
         if (m.msg && m.msg.t === 'howto') { if (m.name === host() && G && G.phase === 'howto' && window.HOWTO) { if (m.msg.a === 'skip') HOWTO.skip(); else HOWTO.next(); } return; }
         onPlan(m.name, m.msg);
       }

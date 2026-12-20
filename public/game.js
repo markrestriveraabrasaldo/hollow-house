@@ -625,6 +625,7 @@ function sprite(im, x, y, rot, size, alpha) { if (!im.complete || !im.naturalWid
 function poly(c, pts) { c.beginPath(); c.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]); c.closePath(); }
 function monsters() { const L = G.lis, S = G.sta; sprite(img.listener, L.x, L.y, L.rot, 100); sprite(img.stalker, S.x + (S.frozen ? (Math.random() - 0.5) : 0), S.y, S.rot, 84); }
 const PHONEV = window.ROLE === 'phone';
+let grainPat = null, vgCache = null;
 function draw(dt) {
   tclock += dt; cam.x += (camTo.x - cam.x) * Math.min(1, dt * 5); cam.y += (camTo.y - cam.y) * Math.min(1, dt * 5); cam.z += (camTo.z - cam.z) * Math.min(1, dt * 5);
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cv.width, cv.height);
@@ -648,7 +649,7 @@ function draw(dt) {
   }
   if (G.fuse > 0) { dx.fillStyle = 'rgba(0,0,0,0.8)'; for (const [x, y, w, h] of FUSE_RECTS) dx.fillRect(x, y, w, h); }
   for (const f of G.flares) { const x = px(f.i), y = py(f.j), R = T * ((f.r || 1) + 1.2), g = dx.createRadialGradient(x, y, 10, x, y, R); g.addColorStop(0, 'rgba(0,0,0,0.95)'); g.addColorStop(0.6, 'rgba(0,0,0,0.8)'); g.addColorStop(1, 'rgba(0,0,0,0)'); dx.fillStyle = g; dx.fillRect(x - R, y - R, R * 2, R * 2); }
-  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(dark, 0, 0, cv.width, cv.height); world(ctx);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'medium'; ctx.drawImage(dark, 0, 0, cv.width, cv.height); ctx.imageSmoothingQuality = 'high'; world(ctx);
   if (G.sealed) { const x = OX + 18.5 * T, y = OY - T / 2 - 20, w = 1190 - x, h = OY + 6.5 * T - y; ctx.fillStyle = 'rgba(0,0,0,0.85)'; ctx.fillRect(x, y, w, h); ctx.strokeStyle = '#4a3420'; ctx.lineWidth = 9; for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.moveTo(x + 10, y + 60 + k * 90); ctx.lineTo(x + w - 10, y + 30 + k * 90); ctx.stroke(); } ctx.fillStyle = 'rgba(214,207,186,0.6)'; ctx.font = "600 18px 'IBM Plex Mono', monospace"; ctx.textAlign = 'center'; ctx.fillText('BOARDED UP', x + w / 2, y + h / 2 + 6); }
   // on a phone the rooms show faintly through the dark while you plan, so walls and doorways can be read
   if (plan && PHONEV && img.house.complete && img.house.naturalWidth) { ctx.save(); ctx.globalAlpha = 0.2; ctx.drawImage(img.house, 0, 0, 1280, 720); ctx.restore(); }
@@ -740,16 +741,19 @@ function draw(dt) {
   for (const s of G.surv) { if (plan && s !== me) continue; ctx.fillStyle = s.alive ? s.color : 'rgba(160,160,150,0.5)'; ctx.fillText(s.alive ? s.name.toUpperCase() + (s.hidden ? ' (hidden)' : '') : s.name.toUpperCase() + ' (ghost)', s.x, s.y + (plan ? 30 : 38)); }
   // grain, vignette, flash
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.11; ctx.globalCompositeOperation = 'overlay';
-  const ox = Math.random() * 256 | 0, oy = Math.random() * 256 | 0; for (let y = -oy; y < cv.height; y += 256) for (let x = -ox; x < cv.width; x += 256) ctx.drawImage(grain, x, y);
+  // grain: one fill with a repeating pattern, shifted at random, instead of a drawImage per tile
+  if (!grainPat) grainPat = ctx.createPattern(grain, 'repeat'); const ox = Math.random() * 256 | 0, oy = Math.random() * 256 | 0; ctx.translate(-ox, -oy); ctx.fillStyle = grainPat; ctx.fillRect(0, 0, cv.width + 256, cv.height + 256); ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-  const vg = ctx.createRadialGradient(cv.width / 2, cv.height / 2, cv.height * 0.4, cv.width / 2, cv.height / 2, cv.height * 0.9); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.7)'); ctx.fillStyle = vg; ctx.fillRect(0, 0, cv.width, cv.height);
+  // the vignette only changes when the screen size does
+  if (!vgCache || vgCache.w !== cv.width || vgCache.h !== cv.height) { const vg = ctx.createRadialGradient(cv.width / 2, cv.height / 2, cv.height * 0.4, cv.width / 2, cv.height / 2, cv.height * 0.9); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.7)'); vgCache = { w: cv.width, h: cv.height, g: vg }; } ctx.fillStyle = vgCache.g; ctx.fillRect(0, 0, cv.width, cv.height);
   if (G.pulse > 0) { const pg = ctx.createRadialGradient(cv.width / 2, cv.height / 2, cv.height * 0.32, cv.width / 2, cv.height / 2, cv.height * 0.85); pg.addColorStop(0, 'rgba(150,12,8,0)'); pg.addColorStop(1, `rgba(150,12,8,${G.pulse * 0.55})`); ctx.fillStyle = pg; ctx.fillRect(0, 0, cv.width, cv.height); G.pulse -= dt * 1.6; }
   if (G.flash > 0) { ctx.fillStyle = `rgba(120,10,6,${G.flash * 0.5})`; ctx.fillRect(0, 0, cv.width, cv.height); G.flash -= dt * 0.8; }
 }
-let last = 0;
+let last = 0, slowT = 0;
 function frame(ts) {
   const dt = Math.min(0.05, (ts - last) / 1000 || 0); last = ts;
-  try { draw(dt); } catch (e) { console.error(e); }
+  const behind = G && (G.phase === 'title' || G.phase === 'end'), skip = (window.SAVER && SAVER.on) || document.hidden || (behind && (slowT = (slowT || 0) + dt) < 1 / 15);
+  if (!skip) { if (behind) { try { draw(slowT); } catch (e) { console.error(e); } slowT = 0; } else try { draw(dt); } catch (e) { console.error(e); } }
   if (G && AC) {
     const al = G.surv.filter(s => s.alive), dmin = m => Math.min(...al.map(s => Math.hypot(s.x - m.x, s.y - m.y)), 999);
     const who = G.phase === 'plan' ? [cur()].filter(s => s.alive) : al, dm = m => Math.min(...who.map(s => Math.hypot(s.x - m.x, s.y - m.y)), 999);
