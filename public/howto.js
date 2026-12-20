@@ -19,7 +19,7 @@ window.HOWTO = (() => {
 
   // part 2: a survivor sneaks (nothing hears), runs (a ring of noise), and a creature crawls to the noise
   async function scene(id) {
-    const gone = () => skipped || step !== 2 || id !== runId;
+    const gone = () => skipped || step !== 3 || id !== runId;
     const real = G, demo = JSON.parse(JSON.stringify(real, (k, v) => (k === 'rings' || k === 'fx' ? [] : v)));
     // a straight run of thirteen open squares across the hallway
     let row = null;
@@ -53,8 +53,15 @@ window.HOWTO = (() => {
     step = 1; tell();
     show('HOW TO PLAY', `<b>Find ${n} of the ${total} keys</b> hidden around the house: some lie on the floor, some are shut in drawers.<br><br><b>Then everyone still standing</b> meets in the foyer, by the front door, and you all get out.` + (small ? '<br><br>With two of you, the bedroom is boarded up.' : ''));
     await wait(11000); if (stale()) return; if (skipped) return finish();
-    step = 2; tell(); await scene(id); if (stale()) return; if (skipped) return finish();
-    step = 3; tell();
+    // part 2: the phone, shown on the TV, so nobody has to learn it from their own small screen
+    step = 2; tell();
+    const P = [['Tap a lit square', 'That is where you go. Pale squares are quiet, orange ones are loud.'], ['Pick what to do', 'Sneak, hide, throw a bottle, search, or use your special move.'], ['Hold to lock in', 'Hold the big button until it fills. Then watch the TV.']];
+    for (let k = 0; k < 3; k++) {
+      show('ON YOUR PHONE', '<span class="howPhones">' + P.map(([t, d], n) => `<span class="howPhone${n <= k ? ' on' : ''}${n === k ? ' now' : ''}"><img src="howto_phone${n + 1}.jpg" alt=""><b>${n + 1}. ${t}</b><i>${d}</i></span>`).join('') + '</span><br><small>Your phone also shows these steps in round 1.</small>');
+      await wait(k === 2 ? 6500 : 5000); if (stale()) return; if (skipped) return finish(); if (step !== 2) break;
+    }
+    step = 3; tell(); await scene(id); if (stale()) return; if (skipped) return finish();
+    step = 4; tell();
     const lines = CREATURES.map(c => `<b>${c.name}</b>: ${c.how}`).join('<br>');
     show('THE HOUSE FIGHTS BACK', lines + `<br><br><b>Loose boards</b> are always loud. <b>Drawers</b> can hide a key. A pink <b>!</b> is a house event: go to it if you want it.<br><br>If someone is caught, stand beside them to bring them back, while the candles last.`);
     await wait(14000); if (stale()) return;
@@ -63,7 +70,7 @@ window.HOWTO = (() => {
   function finish() { if (!done) return; const d = done; done = null; step = 0; remember(true); caption(''); tell(); d(); }
   return {
     seen, remember, run, get step() { return step; },
-    next() { if (cut) cut(); if (step === 2) step = 2.5; },
+    next() { if (cut) cut(); if (step === 2 || step === 3) step += 0.5; },
     skip() { skipped = true; if (cut) cut(); },
     // NEW GAME or QUIT from the menu: the guide stops at once and never touches the game again
     cancel() { if (!done && !step) return; runId++; if (active && G === active.demo) G = active.real; done = null; step = 0; if (cut) cut(); caption(''); camTo = { x: 640, y: 360, z: 1 }; tell(); },

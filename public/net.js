@@ -277,7 +277,7 @@ window.NET = (() => {
       camTo = { x: 640, y: 360, z: 1 }; MIA.x = 640; MIA.y = 360; PANW = 520;
       for (const s of G.surv) { s.locked = false; s.plan = null; }
       try { sessionStorage.hhGame = JSON.stringify(snapshot()); } catch (e) {}
-      say(G.round === 1 ? 'Everyone, look at your phone.' : 'Round ' + G.round + '. Choose on your phones.', 99);
+      say(G.round === 1 ? 'On your phone: 1. tap a lit square. 2. pick what to do. 3. hold to lock in.' : 'Round ' + G.round + '. Choose on your phones.', 99);
       buttons(); status(); sendState(); net.settings(); check();
     };
     function onPlan(name, msg) {
@@ -376,8 +376,8 @@ window.NET = (() => {
         if (navigator.vibrate) try { navigator.vibrate(60); } catch (e) {}
       } else if (m.t === 'howto') {
         if (!m.step || (G && ['cover', 'plan', 'locked'].includes(G.phase))) return;
-        const isHost = m.host === name, part = ['', 'THE GOAL', 'A ROUND', 'THE HOUSE'][Math.floor(m.step)] || '';
-        cover('HOW TO PLAY', 'Look at the TV.<br><br><small>Part ' + Math.floor(m.step) + ' of 3: ' + part + '</small>' + (isHost ? '<br><br><span class="howBtns"><button id="hNext" type="button">NEXT</button><button id="hSkip" class="ghost" type="button">SKIP</button></span>' : '<br><br><small>The host can move it on.</small>'), null);
+        const isHost = m.host === name, part = ['', 'THE GOAL', 'YOUR PHONE', 'A ROUND', 'THE HOUSE'][Math.floor(m.step)] || '';
+        cover('HOW TO PLAY', 'Look at the TV.<br><br><small>Part ' + Math.floor(m.step) + ' of 4: ' + part + '</small>' + (isHost ? '<br><br><span class="howBtns"><button id="hNext" type="button">NEXT</button><button id="hSkip" class="ghost" type="button">SKIP</button></span>' : '<br><br><small>The host can move it on.</small>'), null);
         if (isHost) { $('hNext').onclick = () => raw({ t: 'up', msg: { t: 'howto', a: 'next' } }); $('hSkip').onclick = () => raw({ t: 'up', msg: { t: 'howto', a: 'skip' } }); }
       } else if (m.t === 'reveal') {
         if (G) G.phase = 'locked'; cover('WATCH THE TV', 'Everyone has chosen. See what the house does.', null);

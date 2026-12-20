@@ -24,6 +24,12 @@
   #howCap { position: fixed; left: 50%; top: 14vh; transform: translateX(-50%); max-width: 70vw; text-align: center; font-size: clamp(16px, 2.6vh, 34px); line-height: 1.4; color: #ece6da; background: rgba(8,7,6,0.82); padding: 0.8em 1.2em; border-radius: 10px; z-index: 30; pointer-events: none; }
   #howCap b { display: block; color: #f0d27a; letter-spacing: 2px; margin-bottom: 0.3em; }
   .howHint { opacity: 0.6; }
+  .howPhones { display: flex; gap: 2.5vw; justify-content: center; align-items: flex-start; margin-top: 1vh; }
+  .howPhone { display: flex; flex-direction: column; align-items: center; width: min(17vw, 27vh); opacity: 0.25; transition: opacity 0.4s, transform 0.4s; }
+  .howPhone.on { opacity: 0.75; } .howPhone.now { opacity: 1; transform: scale(1.06); }
+  .howPhone img { width: 100%; border: 3px solid #3a332a; border-radius: 16px; }
+  .howPhone.now img { border-color: #f0d27a; }
+  .howPhone b { margin-top: 0.8vh; color: #f0d27a; font-size: clamp(14px, 2.2vh, 30px); } .howPhone i { font-style: normal; font-size: clamp(12px, 1.8vh, 24px); opacity: 0.85; }
   #event b { color: #d9553a; font-weight: 600; letter-spacing: 1px; }
   #whisper { position: absolute; left: 10px; right: 10px; bottom: 6px; font: 400 clamp(13px, 3.1vw, 19px) 'Special Elite', monospace; color: #d9553a; pointer-events: none; min-height: 1.3em; }
   #cover { position: absolute; inset: 0; background: rgba(0,0,0,0.93); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; padding: 16px; }
