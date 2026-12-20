@@ -36,7 +36,7 @@ const DOORWAYS = [
 const BASE = JSON.parse(JSON.stringify({ walk: GRID.walk, blockR: GRID.blockR, blockD: GRID.blockD }));
 const OCCA = new Uint8Array(OCC_W * OCC_H);
 let closedDoors = [];
-// with two players the bedroom wing is boarded up, so a small group has a smaller house
+// the bedroom wing can be boarded up (no player count uses this now: it left small groups trapped)
 const WING = []; for (let j = 0; j < 7; j++) for (let i = 19; i < 28; i++) WING.push([i, j]);
 const WING_DOORS = [0, 4, 6];
 const inWing = (i, j) => j < 7 && i >= 19;
@@ -66,8 +66,9 @@ function worstTrap() {
 // Two doorways are never open between the same two rooms side by side: the two kitchen-to-bedroom doors are two
 // squares apart, and the lower living-room door sits two squares below the wide opening, which made a room a sieve.
 const NEVER = [5], PAIRS = [[0, 6]];
-function pickDoors(sealed) {
+function pickDoors(sealed, allOpen) {
   const pool = DOORWAYS.map((_, k) => k).filter(k => !NEVER.includes(k) && !(sealed && WING_DOORS.includes(k)));
+  if (allOpen) { const drop = PAIRS.map(pr => pr[Math.random() * pr.length | 0]), open = pool.filter(k => !drop.includes(k)); applyDoors(open, sealed); return open; }
   for (let tries = 0; tries < 300; tries++) {
     const n = Math.min(pool.length, 2 + (Math.random() * 3 | 0)), open = pool.slice().sort(() => Math.random() - 0.5).slice(0, n).sort((a, b) => a - b);
     if (PAIRS.some(([a, b]) => open.includes(a) && open.includes(b))) continue;
@@ -85,7 +86,8 @@ const REGIONS = {
   'storage room': { keys: [[25, 11], [26, 9], [19, 13]], drawers: [[18, 12], [23, 10], [25, 13]] },
 };
 // by number of players: keys in the house, keys needed, revive candles, and whether the bedroom wing is boarded up
-const SCALE = { 1: { keys: 3, need: 2, candles: 4, sealed: true }, 2: { keys: 3, need: 2, candles: 4, sealed: true }, 3: { keys: 4, need: 3, candles: 3, sealed: false }, 4: { keys: 5, need: 3, candles: 3, sealed: false } };
+// 1 or 2 players: the whole house is open (no boarded wing) and every doorway is open, so two people never get boxed in
+const SCALE = { 1: { keys: 3, need: 2, candles: 4, sealed: false, allOpen: true }, 2: { keys: 3, need: 2, candles: 4, sealed: false, allOpen: true }, 3: { keys: 4, need: 3, candles: 3, sealed: false }, 4: { keys: 5, need: 3, candles: 3, sealed: false } };
 const FUSE = [21, 8], RADIO = [6, 4], LIT_BY_FUSE = ['hallway', 'foyer'], FUSE_RECTS = [[90, 372, 1100, 90], [400, 462, 370, 210]];
 const drawerAt = (i, j) => G.drawers.find(d => d.i === i && d.j === j);
 const creakAt = (i, j) => G.creaks.some(([a, b]) => a === i && b === j);
@@ -252,7 +254,7 @@ const PEOPLE = [['Dad', '#d79a3a'], ['Mia', '#4fb3bd'], ['Leo', '#9bb84a'], ['Mo
 let G, cam = { x: 640, y: 360, z: 1 }, camTo = { x: 640, y: 360, z: 1 }, tclock = 0;
 function newGame(names) {
   const starts = [[11, 10], [12, 10], [13, 10], [12, 11]], use = PEOPLE.map((p, n) => [...p, n]).filter(p => !names || names.includes(p[0]));
-  const C = SCALE[Math.max(1, Math.min(4, use.length))], doors = pickDoors(C.sealed), rnd = a => a[Math.random() * a.length | 0];
+  const C = SCALE[Math.max(1, Math.min(4, use.length))], doors = pickDoors(C.sealed, C.allOpen), rnd = a => a[Math.random() * a.length | 0];
   // the team wakes up together somewhere in the house (never in the foyer by the door), on clear floor, and only
   // where the house leaves room for the Listener to start far away
   {

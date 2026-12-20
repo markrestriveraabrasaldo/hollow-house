@@ -16,6 +16,7 @@ window.PUI = (() => {
     <div id="cards"></div>
     <div id="planLine" role="status"></div>
     <div id="lockRow">
+      <button id="chgSq" class="ghost">CHANGE SQUARE</button>
       <button id="torchSw" class="ghost" aria-pressed="true">TORCH ON</button>
       <button id="bHold"><span id="holdFill"></span><span id="holdText">PICK A SQUARE</span></button>
     </div>`;
@@ -65,9 +66,11 @@ window.PUI = (() => {
     }
     drag.i = i; drag.j = j; drag.w = w;
   }
-  // a square is only picked on a clean tap (finger lifted without sliding), so aiming the torch never moves you
+  // once a survivor has picked a square it stays put: touching the map only turns the torch.
+  // CHANGE SQUARE picks again. Ghosts and hiders have no torch, so a tap still re-picks for them.
   function tapAt(i, j, w) {
     const s = me(), p = s.plan;
+    if (p.chosen && !s.ghost && !p.hide) { aimAt(w); return render(); }
     if (key(i, j) in s.reachB.dist) {
       if (occupied(s, i, j)) { say('Someone is standing there.', 2); return; }
       setDest(i, j); return render();
@@ -77,8 +80,7 @@ window.PUI = (() => {
   function move(e) {
     if (!drag || !e.buttons || !G || G.phase !== 'plan' || mode === 'target') return;
     const s = me(), p = s.plan; if (!p.chosen || s.ghost || p.hide) return;
-    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 10) drag.moved = true;
-    if (drag.moved) { aimAt(worldOf(e)); render(); }
+    drag.moved = true; aimAt(worldOf(e)); render();
   }
   function up() {
     const d = drag; drag = null;
@@ -161,7 +163,7 @@ window.PUI = (() => {
       else if (!p.sig) a += g.t === 'slam' ? '. Now tap the square beside you to bar.' : '. Now tap where the ' + g.short.toLowerCase() + ' goes.';
       else a += g.t === 'flare' ? ', then lights a flare in ' + where(p.sig.at[0], p.sig.at[1]) + '.' : g.t === 'decoy' ? ', then sets a decoy ticking in ' + where(p.sig.at[0], p.sig.at[1]) + '.' : ', then slams a barricade beside ' + (s.name === 'Leo' ? 'him' : 'them') + '.';
     } else a += '.';
-    if (!s.ghost && p.card !== 'hide') a += G.hx && G.hx.draft === G.round ? ' The draft blows your torch out this round.' : p.torch ? ' Torch on: drag the map to point it.' : ' Torch off.';
+    if (!s.ghost && p.card !== 'hide') a += G.hx && G.hx.draft === G.round ? ' The draft blows your torch out this round.' : p.torch ? ' Torch on: touch the map to point it.' : ' Torch off.';
     return a;
   }
   const ready = () => { const s = me(), p = s.plan; return p.chosen && mode !== 'target' && !(p.card === 'throw' && !p.throwAt) && !(isSig(p.card) && !p.sig); };
@@ -210,6 +212,7 @@ window.PUI = (() => {
     $('planLine').classList.toggle('coaching', !!tipNow);
     const t = $('torchSw'); t.style.visibility = s.ghost || !p.chosen || p.hide || (G.hx && G.hx.draft === G.round) ? 'hidden' : 'visible';
     t.textContent = p.torch ? 'TORCH ON' : 'TORCH OFF'; t.className = p.torch ? 'ghost' : 'ghost on'; t.setAttribute('aria-pressed', p.torch ? 'true' : 'false');
+    $('chgSq').style.display = p.chosen && !s.ghost && mode !== 'target' ? '' : 'none';
     const h = $('bHold'); h.disabled = !ready();
     $('holdText').textContent = ready() ? 'HOLD TO LOCK IN' : !p.chosen ? 'PICK A SQUARE' : 'TAP THE MAP';
     here.textContent = mode === 'target' ? (p.card === 'throw' ? 'TAP WHERE THE BOTTLE LANDS' : 'TAP A GLOWING SQUARE') : 'YOU ARE IN THE ' + room(s.x, s.y).toUpperCase();
@@ -225,6 +228,7 @@ window.PUI = (() => {
     w.style.setProperty('width', Math.round(Math.min(innerWidth, 560, Math.max(200, free * 720 / 640))) + 'px', 'important');
   }
   addEventListener('resize', () => requestAnimationFrame(fit));
+  $('chgSq').onclick = () => { const s = me(), p = s.plan; p.chosen = false; p.picked = false; p.card = 'move'; p.hide = false; p.throwAt = null; p.sig = null; p.knock = false; p.power = null; p.chill = null; p.act = null; mode = 'move'; render(); };
   $('torchSw').onclick = () => { const p = plan(); p.torch = !p.torch; render(); };
   // hold to lock in, so a stray tap never sends a half-made plan; a keyboard press locks at once
   let holdT = null;
