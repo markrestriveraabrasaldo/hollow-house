@@ -200,8 +200,8 @@ window.PUI = (() => {
   // ---------------------------------------------------------------- draw the panel
   function render() {
     const planning = G && G.phase === 'plan';
-    box.style.display = planning ? '' : 'none'; here.style.display = mini.style.display = planning ? '' : 'none';
-    if (!planning) return;
+    box.style.display = planning ? '' : 'none'; here.style.display = mini.style.display = pingBtn.style.display = planning ? '' : 'none';
+    if (!planning) { chg.style.display = 'none'; if (pinging) setPing(false); return; }
     const s = me(), p = s.plan, list = cards();
     $('actQ').textContent = !p.chosen ? '1. WHERE TO?' : mode === 'target' ? '3. WHERE TO AIM?' : '2. THEN WHAT?';
     $('actInfo').textContent = s.ghost ? 'GHOST · HAUNTS ' + s.knocks + ' · CANDLES ' + G.candles : 'BOTTLES ' + s.bottles + ' · CHARGES ' + s.charges + ' · CANDLES ' + G.candles;
@@ -229,6 +229,8 @@ window.PUI = (() => {
     w.style.setProperty('width', Math.round(Math.min(innerWidth, 560, Math.max(200, free * 720 / 640))) + 'px', 'important');
   }
   addEventListener('resize', () => requestAnimationFrame(fit));
+  // the map buttons live outside the panel, so hide them whenever planning ends, however the phone left it
+  setInterval(() => { if (!G || G.phase !== 'plan') { chg.style.display = pingBtn.style.display = 'none'; if (pinging) setPing(false); } }, 250);
   $('chgSq').onclick = () => { const s = me(), p = s.plan; p.chosen = false; p.picked = false; p.card = 'move'; p.hide = false; p.throwAt = null; p.sig = null; p.knock = false; p.power = null; p.chill = null; p.act = null; mode = 'move'; render(); };
   $('torchSw').onclick = () => { const p = plan(); p.torch = !p.torch; render(); };
   // hold to lock in, so a stray tap never sends a half-made plan; a keyboard press locks at once
