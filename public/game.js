@@ -267,13 +267,14 @@ function newGame(names) {
   const busy = new Set([...starts, FUSE, RADIO, ...items.map(t => [t.i, t.j]), ...drawers.map(d => [d.i, d.j]), ...Object.keys(HIDES).map(k => k.split(',').map(Number)), ...DOORWAYS.filter(d => d.walk).map(d => d.walk)].map(([i, j]) => key(i, j)));
   const floorSq = []; for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) if (walk(i, j) && !busy.has(key(i, j)) && !(j >= 9 && i >= 8 && i <= 15)) floorSq.push([i, j]);
   const creaks = floorSq.sort(() => Math.random() - 0.5).slice(0, 6);
-  // the creatures start somewhere new each game: far from the foyer (12 steps with 1-2 players, 14 with more),
+  // the creatures start somewhere new each game: far from every player (12 steps with 1-2 players, 14 with more),
   // in two different rooms and at least 6 steps apart, never on a key, drawer or bottle
-  const far = bfs(12, 10, 80).dist, minD = use.length <= 2 ? 12 : 14, taken = new Set([...items.map(t => key(t.i, t.j)), ...drawers.map(d => key(d.i, d.j))]);
+  const fromAll = use.map(([, , n]) => bfs(starts[n][0], starts[n][1], 80).dist), far = {}; for (const k of Object.keys(fromAll[0] || {})) far[k] = Math.min(...fromAll.map(d => d[k] ?? 99)); const minD = use.length <= 2 ? 12 : 14, taken = new Set([...items.map(t => key(t.i, t.j)), ...drawers.map(d => key(d.i, d.j))]);
   const spots = Object.keys(far).filter(k => far[k] >= minD && !taken.has(k) && !HIDES[k]).map(k => k.split(',').map(Number)), pick = a => a[Math.random() * a.length | 0];
   // pick a room first, then a square in it, so a big room is not chosen more often than a small one
   const inRoom = list => { const by = {}; for (const q of list) (by[room(px(q[0]), py(q[1]))] ||= []).push(q); const r = pick(Object.keys(by)); return r ? pick(by[r]) : null; };
-  const ls = inRoom(spots) || [8, 1], lsD = bfs(ls[0], ls[1], 80).dist, lsRoom = room(px(ls[0]), py(ls[1]));
+  // the Listener hunts by sound and moves fastest, so in bigger groups it starts further off: 15 steps from everyone
+  const lisMin = use.length <= 2 ? minD : 15, ls = inRoom(spots.filter(([i, j]) => far[key(i, j)] >= lisMin)) || inRoom(spots) || [8, 1], lsD = bfs(ls[0], ls[1], 80).dist, lsRoom = room(px(ls[0]), py(ls[1]));
   const ss = inRoom(spots.filter(([i, j]) => (lsD[key(i, j)] ?? 99) >= 6 && room(px(i), py(j)) !== lsRoom)) || inRoom(spots.filter(([i, j]) => (lsD[key(i, j)] ?? 99) >= 6)) || [2, 2];
   G = {
     extra: use.length === 2 ? Object.fromEntries(use.map((p, n) => [p[0], PEOPLE.filter(q => !names || !names.includes(q[0])).map(q => q[0])[n]])) : null,
