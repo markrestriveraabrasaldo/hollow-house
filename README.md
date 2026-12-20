@@ -2,7 +2,7 @@
 
 A co-op horror party game for one TV and up to four phones. The TV shows a dark house from above.
 Each player plans their move in secret on their own phone, then the TV plays out what happens.
-Find two of the three keys and get every survivor back to the front door.
+Find the keys (two with two players, three with more) and get every survivor back to the front door.
 
 ## How a game starts
 
