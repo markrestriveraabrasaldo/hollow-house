@@ -116,6 +116,11 @@ function room(x, y) {
   if (y < 462) return 'hallway';
   return x < 400 ? 'study' : x < 770 ? 'foyer' : x < 980 ? 'bathroom' : 'storage room';
 }
+// the creatures in this house, for the how-to-play: a new creature adds its own line here
+const CREATURES = [
+  { key: 'lis', name: 'The Listener', how: 'blind. Each round it goes to the loudest sound in the house.' },
+  { key: 'sta', name: 'The Stalker', how: 'moves only in the dark. A light holds it for two rounds, then it pushes through.' },
+];
 const HIDES = { '20,1': 'the wardrobe', '23,3': 'under the bed', '5,0': 'behind the curtains', '2,12': 'under the desk', '24,10': 'behind the shelves' };
 const DOORS = [[5, 6], [14, 6], [23, 6], [3, 8], [19, 8], [25, 8]];
 const inExit = s => s.j >= 10 && s.i >= 8 && s.i <= 15;
@@ -719,7 +724,7 @@ function frame(ts) {
   if (G && AC) {
     const al = G.surv.filter(s => s.alive), dmin = m => Math.min(...al.map(s => Math.hypot(s.x - m.x, s.y - m.y)), 999);
     const who = G.phase === 'plan' ? [cur()].filter(s => s.alive) : al, dm = m => Math.min(...who.map(s => Math.hypot(s.x - m.x, s.y - m.y)), 999);
-    const fear = G.phase === 'end' || G.phase === 'cover' || G.phase === 'title' ? 0 : Math.max(0, Math.min(1, 1 - (Math.min(dm(G.lis), dm(G.sta)) - 50) / 230));
+    const fear = G.phase === 'end' || G.phase === 'howto' || G.phase === 'cover' || G.phase === 'title' ? 0 : Math.max(0, Math.min(1, 1 - (Math.min(dm(G.lis), dm(G.sta)) - 50) / 230));
     ambience(dt, fear);
     const ear = G.phase === 'plan' ? cur() : { x: 640, y: 360 }, dL = Math.hypot(G.lis.x - ear.x, G.lis.y - ear.y), ph = Math.sin(tclock * 1.9);
     // the Listener breathes on its own clock: sniffing when far, a wet rasp nearer, the closest breath right beside you

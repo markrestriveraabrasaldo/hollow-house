@@ -209,8 +209,9 @@ window.NET = (() => {
       } else if (m.t === 'from') {
         // the host's phone pressed START (or PLAY AGAIN)
         // the menu on a phone: anyone can pause or resume; starting over, quitting and the TV's sound are the host's
-        if (m.msg && m.msg.t === 'menu') { if (['new', 'quit', 'vol'].includes(m.msg.a) && m.name !== host()) return; if (window.MENU) MENU.apply(m.msg.a, m.name, m.msg); return; }
-        if (m.msg && m.msg.t === 'start') { if (m.name === host() && (!G || G.phase === 'title' || G.phase === 'end') && players.length) { newGame(players.slice()); net.tvTurn(); } return; }
+        if (m.msg && m.msg.t === 'menu') { if (['new', 'quit', 'vol', 'howto'].includes(m.msg.a) && m.name !== host()) return; if (window.MENU) MENU.apply(m.msg.a, m.name, m.msg); return; }
+        if (m.msg && m.msg.t === 'start') { if (m.name === host() && (!G || G.phase === 'title' || G.phase === 'end') && players.length) { newGame(players.slice()); begin(); } return; }
+        if (m.msg && m.msg.t === 'howto') { if (m.name === host() && G && G.phase === 'howto' && window.HOWTO) { if (m.msg.a === 'skip') HOWTO.skip(); else HOWTO.next(); } return; }
         onPlan(m.name, m.msg);
       }
       else if (m.t === 'replaced') cover('THIS TV WAS REPLACED', 'The game was opened on another screen.', null);
@@ -233,13 +234,16 @@ window.NET = (() => {
       if (!opened) { if (window.goFull) goFull(); started(); $('go').style.display = 'none'; $('ctext').textContent = 'Opening the game…'; return true; }
       if (G.phase === 'title' || G.phase === 'end') {
         if (!players.length) return true;
-        newGame(players.slice()); net.tvTurn();
+        newGame(players.slice()); begin();
       }
       return true;
     };
     // what every phone's menu shows: who paused, the TV's volumes, who the host is, and whether a game is on (not saved by the server)
     net.settings = () => raw({ t: 'send', to: '*', keep: false, msg: { t: 'settings', paused: PAUSED, vol: { music: VOL.music, monsters: VOL.monsters, fx: VOL.fx }, host: host(), playing: !!(G && !['title', 'end'].includes(G.phase)) } });
     // NEW GAME from the menu: the same players, a fresh house, round 1 (the old round's saved moves are dropped)
+    // round 1 waits for the how-to-play when this TV has not shown it yet
+    const begin = () => { if (window.HOWTO && !HOWTO.seen()) HOWTO.run(() => net.tvTurn()); else net.tvTurn(); };
+    net.howtoStep = step => raw({ t: 'send', to: '*', msg: { t: 'howto', step, host: host() } });
     net.restart = () => {
       raw({ t: 'send', to: '*', msg: { t: 'end', title: 'NEW GAME', text: 'Starting a new game.', restart: true } });
       sessionStorage.removeItem('hhGame'); newGame(players.slice()); net.tvTurn();
@@ -370,6 +374,11 @@ window.NET = (() => {
         cover('ROUND ' + m.round, (G.surv[k].ghost ? 'You are a ghost. You can see creatures near you, so scout for the others. KNOCK pulls the Listener toward you.' : SKILL[name][0] + '. ' + SKILL[name][1]) + '<br><br>Hide your screen from the others.', 'I AM READY', G.surv[k].color);
         $('tip').textContent = tip(); G.phase = 'cover'; hud();
         if (navigator.vibrate) try { navigator.vibrate(60); } catch (e) {}
+      } else if (m.t === 'howto') {
+        if (!m.step || (G && ['cover', 'plan', 'locked'].includes(G.phase))) return;
+        const isHost = m.host === name, part = ['', 'THE GOAL', 'A ROUND', 'THE HOUSE'][Math.floor(m.step)] || '';
+        cover('HOW TO PLAY', 'Look at the TV.<br><br><small>Part ' + Math.floor(m.step) + ' of 3: ' + part + '</small>' + (isHost ? '<br><br><span class="howBtns"><button id="hNext" type="button">NEXT</button><button id="hSkip" class="ghost" type="button">SKIP</button></span>' : '<br><br><small>The host can move it on.</small>'), null);
+        if (isHost) { $('hNext').onclick = () => raw({ t: 'up', msg: { t: 'howto', a: 'next' } }); $('hSkip').onclick = () => raw({ t: 'up', msg: { t: 'howto', a: 'skip' } }); }
       } else if (m.t === 'reveal') {
         if (G) G.phase = 'locked'; cover('WATCH THE TV', 'Everyone has chosen. See what the house does.', null);
       } else if (m.t === 'settings') {

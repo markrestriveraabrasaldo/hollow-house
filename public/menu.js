@@ -56,7 +56,9 @@
     vol: (k, v) => isPhone ? send('vol', { k, v }) : apply('vol', null, { k, v }),
   };
   // the TV's side of every action (the solo page does the same, without phones)
+  let howtoAsked = false;
   function apply(a, by, extra) {
+    if (a === 'howto') { if (window.HOWTO) HOWTO.remember(false); return; }
     if (a === 'pause' && playing()) setPaused(by || 'someone');
     else if (a === 'resume') setPaused(null);
     else if (a === 'vol' && extra && ['music', 'monsters', 'fx'].includes(extra.k)) setVol(extra.k, extra.v);
@@ -87,6 +89,7 @@
       h += `<button id="mNew" class="danger" type="button">${confirmAt === 'new' ? 'TAP AGAIN TO START OVER' : 'NEW GAME'}</button>`;
       h += `<button id="mQuit" class="danger" type="button">${confirmAt === 'quit' ? 'TAP AGAIN TO QUIT' : 'QUIT TO LOBBY'}</button>`;
     }
+    if (!isPhone || host) h += `<button id="mHowto" type="button">${cfg.howto === false || howtoAsked ? 'HOW TO PLAY: NEXT GAME' : 'SHOW HOW TO PLAY NEXT GAME'}</button>`;
     h += '<button id="mClose" class="ghost" type="button">CLOSE</button>';
     const focusId = document.activeElement && menu.contains(document.activeElement) ? (document.activeElement.id || 'r-' + document.activeElement.dataset.k) : null;
     p.innerHTML = h;
@@ -94,6 +97,7 @@
     if (r('mPause')) r('mPause').onclick = () => { act.pause(); close(); };
     if (r('mResume')) r('mResume').onclick = () => act.resume();
     if (r('mClose')) r('mClose').onclick = close;
+    if (r('mHowto')) r('mHowto').onclick = () => { howtoAsked = true; if (isPhone) send('howto'); else apply('howto'); render(); };
     // starting over or quitting ends everyone's game, so it takes a second tap
     const twice = (id, k, fn) => { const b = r(id); if (b) b.onclick = () => { if (confirmAt === k) { confirmAt = null; fn(); close(); return; } confirmAt = k; clearTimeout(confirmT); confirmT = setTimeout(() => { confirmAt = null; if (menu.classList.contains('open')) render(); }, 5000); render(); r(id) && r(id).focus(); }; };
     twice('mNew', 'new', act.newGame); twice('mQuit', 'quit', act.quit);

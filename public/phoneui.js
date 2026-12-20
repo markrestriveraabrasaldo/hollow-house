@@ -110,7 +110,7 @@ window.PUI = (() => {
   }
   function pick(id) {
     const s = me(), p = s.plan;
-    p.hide = false; p.throwAt = null; p.sig = null; p.knock = false; p.act = null; mode = 'move'; p.card = id;
+    p.hide = false; p.throwAt = null; p.sig = null; p.knock = false; p.act = null; mode = 'move'; p.card = id; p.cardPicked = true;
     if (id === 'hide') p.hide = true;
     else if (id === 'search' || id === 'fuse' || id === 'radio' || id === 'event') p.act = id;
     else if (id === 'knock') p.knock = true;
@@ -146,6 +146,34 @@ window.PUI = (() => {
   }
   const ready = () => { const s = me(), p = s.plan; return p.chosen && mode !== 'target' && !(p.card === 'throw' && !p.throwAt) && !(p.card === 'sig' && !p.sig); };
 
+  // ---------------------------------------------------------------- hints
+  // round 1: one step at a time, in the plan line (never over the map). Later: a hint the first time something new is near.
+  const store = (k, v) => { try { if (v === undefined) return localStorage[k]; localStorage[k] = v; } catch (e) {} };
+  const seenNew = () => { try { return JSON.parse(store('hhSeen') || '[]'); } catch (e) { return []; } };
+  const NEWS = {
+    ghost: 'NEW: you are a ghost. Nothing can hurt you. Drift around, scout for the others, and knock to draw a creature away.',
+    search: 'NEW: a drawer. Search it to find what is inside: maybe a key.',
+    event: 'NEW: a house event. Pick its gold card to take the trade, or leave it.',
+    fuse: 'NEW: the fuse box. It lights the hallway and foyer for 3 rounds, but it is loud.',
+    radio: 'NEW: the radio. Switch it on from here to draw the Listener to it for 3 rounds.',
+    board: 'NEW: your way crosses a loose board (the striped square). It is always loud.',
+  };
+  function coach(s, p, list) {
+    if (G.round === 1 && store('hhCoach') !== '1') {
+      if (!p.chosen) return 'STEP 1 OF 3: tap a lit square on the map. That is where you go.';
+      if (mode === 'target') return 'Now tap one of the glowing squares on the map.';
+      if (!p.cardPicked) return 'STEP 2 OF 3: pick what to do from the cards above. Sneak there is fine.';
+      return 'STEP 3 OF 3: hold the button below until it fills. Then watch the TV.';
+    }
+    const have = seenNew(), ids = list.map(k => k.id), cand = [s.ghost && 'ghost', ...['search', 'event', 'fuse', 'radio'].filter(k => ids.includes(k)), !s.ghost && p.chosen && p.path && p.path.slice(1).some(([i, j]) => creakAt(i, j)) && 'board'].filter(Boolean);
+    const k = cand.find(c => shownNow.includes(c)) || cand.find(c => !have.includes(c));
+    if (!k) return '';
+    if (!shownNow.includes(k)) { shownNow.push(k); store('hhSeen', JSON.stringify(have.concat(k))); }
+    return NEWS[k];
+  }
+  let shownNow = [];
+  function coachDone() { if (G && G.round === 1) store('hhCoach', '1'); shownNow = []; }
+
   // ---------------------------------------------------------------- draw the panel
   function render() {
     const planning = G && G.phase === 'plan';
@@ -157,7 +185,9 @@ window.PUI = (() => {
     $('cards').innerHTML = list.map(k => `<button class="card${k.gold ? ' gold' : ''}${p.card === k.id ? ' sel' : ''}" data-id="${k.id}" ${k.ok ? '' : 'disabled'} style="${p.card === k.id ? 'border-color:' + s.color : ''}"><b>${k.title}</b><span>${k.desc}</span><i class="${k.warm ? 'warm' : ''}">${k.cost}</i></button>`).join('')
       || '<div class="empty">Your choices for that square show up here.</div>';
     for (const b of $('cards').querySelectorAll('button')) b.onclick = () => pick(b.dataset.id);
-    $('planLine').textContent = sentence();
+    const tipNow = coach(s, p, list);
+    $('planLine').innerHTML = (tipNow ? '<b class="coach">' + tipNow + '</b>' : '') + sentence().replace(/</g, '&lt;');
+    $('planLine').classList.toggle('coaching', !!tipNow);
     const t = $('torchSw'); t.style.visibility = s.ghost || !p.chosen || p.hide || (G.hx && G.hx.draft === G.round) ? 'hidden' : 'visible';
     t.textContent = p.torch ? 'TORCH ON' : 'TORCH OFF'; t.className = p.torch ? 'ghost' : 'ghost on'; t.setAttribute('aria-pressed', p.torch ? 'true' : 'false');
     const h = $('bHold'); h.disabled = !ready();
@@ -179,7 +209,7 @@ window.PUI = (() => {
   // hold to lock in, so a stray tap never sends a half-made plan; a keyboard press locks at once
   let holdT = null;
   const hb = $('bHold'), fill = $('holdFill');
-  const lock = () => { clearTimeout(holdT); holdT = null; fill.style.transition = 'none'; fill.style.width = '0'; if (!ready()) return; if (navigator.vibrate) try { navigator.vibrate(40); } catch (e) {} $('bLock').onclick(); };
+  const lock = () => { clearTimeout(holdT); holdT = null; fill.style.transition = 'none'; fill.style.width = '0'; if (!ready()) return; if (navigator.vibrate) try { navigator.vibrate(40); } catch (e) {} coachDone(); $('bLock').onclick(); };
   hb.addEventListener('pointerdown', e => { if (hb.disabled) return; e.preventDefault(); fill.style.transition = 'width 0.6s linear'; fill.style.width = '100%'; holdT = setTimeout(lock, 600); });
   const cancel = () => { if (!holdT) return; clearTimeout(holdT); holdT = null; fill.style.transition = 'width 0.15s'; fill.style.width = '0'; };
   for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) hb.addEventListener(ev, cancel);
