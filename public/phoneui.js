@@ -98,6 +98,8 @@ window.PUI = (() => {
     const dr = drawerAt(p.i, p.j);
     if (dr && !dr.open) out.push({ id: 'search', title: 'Search the drawer', desc: 'Look inside when you get there. It might hold a key or a bottle.', cost: 'A small noise', ok: true });
     if (p.i === FUSE[0] && p.j === FUSE[1] && G.fuse <= 0) out.push({ id: 'fuse', title: 'Throw the fuse', desc: 'The hallway and the foyer light up for 3 rounds. Light holds the Stalker.', cost: 'Very loud', ok: true, warm: true });
+    if (happenNear(p.i, p.j)) { const e = HAPPEN[G.happen.t]; out.push({ id: 'event', title: e.card, desc: e.desc, cost: e.cost, ok: true, gold: true, warm: /noise|bang/i.test(e.cost) }); }
+    if (G.hx && G.hx.draft === G.round) out[0].desc = 'The window is open: you move further, but your torch is out this round.';
     if (radioReach(p.i, p.j)) out.push({ id: 'radio', title: 'Switch on the radio', desc: 'It plays in the ' + room(px(RADIO[0]), py(RADIO[1])) + ' for 3 rounds and draws the Listener there.', cost: 'Loud, at the radio · ' + G.radio.uses + (G.radio.uses === 1 ? ' use' : ' uses') + ' left', ok: true, warm: true });
     const spot = HIDES[key(p.i, p.j)];
     if (spot) out.push({ id: 'hide', title: 'Hide', desc: 'Hide ' + (spot.startsWith('the') ? 'in ' : '') + spot + '. Torch off.', cost: loud ? 'Safe only if you get there quietly' : 'Silent', ok: true });
@@ -110,7 +112,7 @@ window.PUI = (() => {
     const s = me(), p = s.plan;
     p.hide = false; p.throwAt = null; p.sig = null; p.knock = false; p.act = null; mode = 'move'; p.card = id;
     if (id === 'hide') p.hide = true;
-    else if (id === 'search' || id === 'fuse' || id === 'radio') p.act = id;
+    else if (id === 'search' || id === 'fuse' || id === 'radio' || id === 'event') p.act = id;
     else if (id === 'knock') p.knock = true;
     else if (id === 'throw') mode = 'target';
     else if (id === 'sig') { const g = SIG[s.name]; if (g.t === 'hush') p.sig = { t: 'hush' }; else mode = 'target'; }
@@ -130,6 +132,7 @@ window.PUI = (() => {
     else if (p.card === 'search') a += ', then searches the drawer.';
     else if (p.card === 'fuse') a += ', then throws the fuse.';
     else if (p.card === 'radio') a += ', then switches on the radio.';
+    else if (p.card === 'event') a += ', then: ' + (G.happen ? HAPPEN[G.happen.t].card.toLowerCase() : 'the event') + '.';
     else if (p.card === 'knock') a += ', then knocks.';
     else if (p.card === 'throw') a += p.throwAt ? ', then throws a bottle into ' + where(p.throwAt[0], p.throwAt[1]) + '.' : '. Now tap where the bottle lands.';
     else if (p.card === 'sig') {
@@ -233,6 +236,7 @@ window.PUI = (() => {
     m.fillStyle = '#7fd07a'; m.font = '600 13px "IBM Plex Mono", monospace'; m.fillText('EXIT', (OX + 9.8 * T) * k, (OY + 11.6 * T) * k);
     const vw = cv.width / (cam.z * SCL), vh = cv.height / (cam.z * SCL);
     m.strokeStyle = '#ffffff'; m.lineWidth = 2; m.strokeRect((cam.x - vw / 2) * k, (cam.y - vh / 2) * k, vw * k, vh * k);
+    if (G.happen) { m.strokeStyle = '#eb78dc'; m.lineWidth = 2.5; m.beginPath(); m.arc(px(G.happen.i) * k, py(G.happen.j) * k, 7, 0, 7); m.stroke(); }
     m.fillStyle = s.color; m.beginPath(); m.arc(s.x * k, s.y * k, 5, 0, 7); m.fill(); m.strokeStyle = '#000'; m.lineWidth = 1.5; m.stroke();
   }
   // the panel, the room name and the small map only show while you are choosing (not on the join screen, a cover or the reveal)

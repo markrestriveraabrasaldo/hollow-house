@@ -180,7 +180,63 @@ function sigOk(name, i0, j0, i, j) {
   if (g.t === 'flare') return Math.hypot(i - i0, j - j0) <= g.range + 0.3 && inSight(i0, j0, i, j);
   return d >= 1 && Math.hypot(i - i0, j - j0) <= g.range + 0.3;
 }
-const quiet = s => (s.name === 'Mia' ? 2 : 1), range = s => (s.name === 'Leo' && !s.ghost ? 4 : 3);
+const quiet = s => (G && G.fx && G.hx.hush === G.round ? 9 : s.name === 'Mia' ? 2 : 1), range = s => (s.name === 'Leo' && !s.ghost ? 4 : 3) + (G && G.fx && G.hx.draft === G.round && !s.ghost ? 1 : 0);
+// ---------------------------------------------------------------- house events
+// Now and then something happens somewhere in the house. It is announced on the TV and every phone and marked on the
+// map. Nobody has to go: anyone who wants it walks to it (on it or beside it) and picks its card. Each one is a trade,
+// and none of them names a creature: they change noise, light, doors and the survivors, so new creatures fit too.
+const HAPPEN = {
+  music: { name: 'A MUSIC BOX', text: 'A music box sits in the {r}, waiting to be wound.', card: 'Wind it up', desc: 'It plays for 3 rounds and draws whatever hears to it.', cost: 'Noise meter +2' },
+  wall: { name: 'A RATTLE IN THE WALL', text: 'Something rattles behind the wall in the {r}.', card: 'Listen at the wall', desc: 'Marks every drawer that still hides a key.', cost: 'A noise where you stand' },
+  clock: { name: 'A CLOCK', text: 'An old clock in the {r} is about to strike.', card: 'Set it chiming', desc: 'Next round the chimes cover every footstep: all moving is silent.', cost: 'Noise meter +2' },
+  draft: { name: 'A COLD DRAFT', text: 'A window rattles in the {r}.', card: 'Open the window', desc: 'Next round everyone moves 1 square further, but every torch blows out.', cost: 'Torches out for a round' },
+  prints: { name: 'WET FOOTPRINTS', text: 'Wet footprints lead out of the {r}.', card: 'Follow the prints', desc: 'For 2 rounds everyone sees every creature. Next round every creature moves 1 further.', cost: 'Creatures faster for a round' },
+  door: { name: 'A GROANING DOOR', text: 'A door groans in the {r}. It could be forced.', card: 'Force the door', desc: 'A shut doorway opens somewhere, and an open one slams shut.', cost: 'A loud bang here' },
+  cry: { name: 'CRYING', text: 'Someone is crying in the {r}.', card: 'Find who is crying', desc: 'You find a candle: one more revive for the team.', cost: 'A noise where you stand' },
+  pills: { name: 'A MEDICINE CABINET', text: 'A medicine cabinet hangs open in the {r}.', card: 'Take the pills', desc: 'You get one charge back.', cost: 'A small noise' },
+  crate: { name: 'A CRATE OF BOTTLES', text: 'A crate of empty bottles in the {r}.', card: 'Grab bottles', desc: 'Fill your hands: you carry 2 bottles.', cost: 'A small noise' },
+};
+const happenNear = (i, j) => G.happen && Math.abs(G.happen.i - i) + Math.abs(G.happen.j - j) <= 1;
+function happenText() { const h = G.happen; if (!h) return ''; const e = HAPPEN[h.t]; return '<b>' + e.name + '</b> ' + e.text.replace('{r}', room(px(h.i), py(h.j))) + ' Go there and pick <i>' + e.card + '</i> if you want it. ' + (h.left === 1 ? 'Last round.' : h.left + ' rounds left.'); }
+function spawnHappen() {
+  const free = []; const d0 = bfs(12, 10, 60).dist;
+  for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) {
+    const k = key(i, j); if (!walk(i, j) || !(d0[k] >= 5) || (j >= 9 && i >= 8 && i <= 15) || creakAt(i, j)) continue;
+    if (G.surv.some(s => s.i === i && s.j === j) || G.items.some(t => t.i === i && t.j === j) || G.drawers.some(d => d.i === i && d.j === j)) continue;
+    free.push([i, j]);
+  }
+  let types = Object.keys(HAPPEN).filter(t => t !== G.lastType);
+  if (!G.drawers.some(d => d.has === 'key' && !d.open && !d.shown)) types = types.filter(t => t !== 'wall');
+  if (!free.length) return;
+  const [i, j] = free[Math.random() * free.length | 0], t = types[Math.random() * types.length | 0];
+  G.happen = { t, i, j, left: 3 }; G.lastType = t;
+  for (const [f, at] of [[392, 0], [523.3, 0.2], [466.2, 0.4]]) tone('triangle', f, f, 0.9, 0.12, px(i), at);
+  ring(px(i), py(j), true); say('Something is happening in the ' + room(px(i), py(j)) + '. Look at the top of the screen.', 5);
+}
+async function takeHappen(s) {
+  const h = G.happen, e = HAPPEN[h.t], x = px(s.i), y = py(s.j), noisy = v => { ring(x, y, v > 2); return { i: s.i, j: s.j, v, who: 'event' }; };
+  const out = [];
+  if (h.t === 'music') { G.music = { i: h.i, j: h.j, left: 3 }; G.noise = Math.min(12, G.noise + 2); say(s.name + ' winds the music box. It starts to play.', 3.5); }
+  else if (h.t === 'wall') { for (const d of G.drawers) if (d.has === 'key' && !d.open) d.shown = true; out.push(noisy(3)); say(s.name + ' listens at the wall. The drawers with keys are marked.', 3.5); }
+  else if (h.t === 'clock') { G.hx.hush = G.round + 1; G.noise = Math.min(12, G.noise + 2); say(s.name + ' sets the clock chiming. Next round, every step is covered.', 3.5); }
+  else if (h.t === 'draft') { G.hx.draft = G.round + 1; say(s.name + ' opens the window. Next round everyone moves further, in the dark.', 3.5); }
+  else if (h.t === 'prints') { G.hx.seeAll = G.round + 2; G.hx.rush = G.round + 1; say(s.name + ' follows the prints. Every creature shows for 2 rounds, but they hurry.', 3.5); }
+  else if (h.t === 'door') {
+    const shut = DOORWAYS.map((_, k) => k).filter(k => !G.doors.includes(k) && !NEVER.includes(k) && !(G.sealed && WING_DOORS.includes(k))), was = G.doors.slice();
+    for (let tries = 0; tries < 40; tries++) {
+      const add = shut[Math.random() * shut.length | 0], drop = was[Math.random() * was.length | 0], nd = was.filter(k => k !== drop).concat(add === undefined ? [] : [add]).sort((a, b) => a - b);
+      if (PAIRS.some(([a, b]) => nd.includes(a) && nd.includes(b))) continue;
+      applyDoors(nd, G.sealed); if (worstTrap() <= 3 && !G.surv.some(q => !walk(q.i, q.j))) { G.doors = nd; break; }
+      applyDoors(was, G.sealed);
+    }
+    out.push(noisy(4)); G.noise = Math.min(12, G.noise + 1); say(s.name + ' forces the door. Somewhere else, another one slams shut.', 3.5);
+  }
+  else if (h.t === 'cry') { G.candles++; out.push(noisy(3)); say(s.name + ' finds a candle where the crying was.', 3.5); }
+  else if (h.t === 'pills') { s.charges = Math.min(MAXCH, (s.charges || 0) + 1); out.push(noisy(2)); say(s.name + ' takes the pills. One charge back.', 3.5); }
+  else if (h.t === 'crate') { s.bottles = 2; out.push(noisy(2)); say(s.name + ' grabs two bottles from the crate.', 3.5); }
+  tone('sine', 660, 660, 0.4, 0.12, x); G.happen = null; G.lastHappen = G.round; hud(); await sleep(1500);
+  return out;
+}
 const tip = () => 'TIP  ' + TIPS[Math.random() * TIPS.length | 0];
 // ---------------------------------------------------------------- state
 const PEOPLE = [['Dad', '#d79a3a'], ['Mia', '#4fb3bd'], ['Leo', '#9bb84a'], ['Mom', '#c77fb0']];
@@ -205,7 +261,7 @@ function newGame(names) {
   const ls = [[25, 5], [17, 5], [16, 4]].find(([i, j]) => walk(i, j));
   G = {
     round: 1, phase: 'cover', cur: 0, mode: 'move', noise: 0, keys: 0, event: null, busy: false,
-    need: C.need, keysTotal: C.keys, candles: C.candles, sealed: C.sealed, drawers, creaks, fuse: 0, radio: { left: 0, uses: 2 },
+    need: C.need, keysTotal: C.keys, candles: C.candles, sealed: C.sealed, drawers, creaks, fuse: 0, radio: { left: 0, uses: 2 }, happen: null, lastHappen: 0, lastType: null, music: null, hx: {},
     surv: use.map(([name, color, n]) => ({ name, color, i: starts[n][0], j: starts[n][1], x: px(starts[n][0]), y: py(starts[n][1]), ang: -Math.PI / 2, torch: true, alive: true, hidden: false, bottles: name === 'Mia' ? 2 : 0, charges: use.length <= 2 ? 3 : 2, knocks: 2, plan: null, ghost: false, body: null, flick: Math.random() * 9 })),
     doors, items,
     lis: { i: ls[0], j: ls[1], x: px(ls[0]), y: py(ls[1]), rot: Math.PI, heard: null, show: 0 },
@@ -218,8 +274,11 @@ function rollEvent() {
   const r = Math.random();
   const dl = DOORS.map((d, n) => n).filter(n => walk(DOORS[n][0], DOORS[n][1]));
   G.event = G.round === 1 ? null : r < 0.3 ? { t: 'flicker', text: 'The torches are dying. Every beam is short this round.' } : r < 0.55 ? { t: 'slam', door: dl[Math.random() * dl.length | 0], text: 'Somewhere a door will slam. It will be heard.' } : null;
-  $('event').innerHTML = G.event ? '<b>THIS ROUND</b> ' + G.event.text : '';
+  if (G.happen && --G.happen.left <= 0) { say('The ' + HAPPEN[G.happen.t].name.toLowerCase().replace(/^an? /, '') + ' fades. Nobody went.', 3); G.lastHappen = G.round; G.happen = null; }
+  if (!G.happen && G.round >= 3 && G.round - (G.lastHappen || 0) >= 2 && Math.random() < 0.4) spawnHappen();
+  showEvent();
 }
+function showEvent() { $('event').innerHTML = [G.event ? '<b>THIS ROUND</b> ' + G.event.text : '', happenText()].filter(Boolean).join('<br>'); }
 function hud() {
   $('round').textContent = 'ROUND ' + G.round;
   $('keys').innerHTML = 'KEYS <b>' + Math.min(G.keys, G.need) + '</b> / ' + G.need + ' · CANDLES <b>' + G.candles + '</b>';
@@ -370,7 +429,7 @@ async function reveal() {
   const sigOf = s => s.alive && !s.ghost && s.plan.sig && s.charges > 0 && SIG[s.name] && s.plan.sig.t === SIG[s.name].t ? s.plan.sig : null;
   const hushers = movers.filter(s => sigOf(s) && sigOf(s).t === 'hush');
   for (const s of movers) {
-    const p = s.plan; s.creak = !s.ghost && p.path.slice(1).find(([i, j]) => creakAt(i, j)); s.loud = !s.ghost && (p.path.length - 1 > quiet(s) || !!s.creak); s.hidden = false; s.torch = !s.ghost && p.torch;
+    const p = s.plan; s.creak = !s.ghost && G.hx.hush !== G.round && p.path.slice(1).find(([i, j]) => creakAt(i, j)); s.loud = !s.ghost && (p.path.length - 1 > quiet(s) || !!s.creak); s.hidden = false; s.torch = !s.ghost && p.torch && G.hx.draft !== G.round;
     if (s.loud && hushers.some(m => Math.abs(m.plan.i - p.i) + Math.abs(m.plan.j - p.j) <= 2)) s.loud = s.creak = false;
   }
   for (const m of hushers) { m.charges--; G.noise = Math.max(0, G.noise - 3); }
@@ -408,10 +467,13 @@ async function reveal() {
     } else if (a === 'fuse' && s.i === FUSE[0] && s.j === FUSE[1] && G.fuse <= 0) {
       G.fuse = 3; noises.push({ i: s.i, j: s.j, v: 5, who: 'fuse' }); G.noise = Math.min(12, G.noise + 2); tone('square', 60, 60, 0.4, 0.3, s.x); hiss(0.3, 0.6, 3000, 'highpass', s.x); ring(s.x, s.y, true);
       say(s.name + ' throws the fuse. The hallway and the foyer light up. Loud.', 3.5); hud(); await sleep(1500);
+    } else if (a === 'event' && happenNear(s.i, s.j)) {
+      noises.push(...await takeHappen(s));
     } else if (a === 'radio' && radioReach(s.i, s.j)) {
       G.radio.left = 3; G.radio.uses--; say(s.name + ' switches on the radio in the ' + room(px(RADIO[0]), py(RADIO[1])) + '.', 3); await sleep(900);
     }
   }
+  if (G.music && G.music.left > 0) { const x = px(G.music.i), y = py(G.music.j); for (const [f, at] of [[1318, 0], [1175, 0.3], [988, 0.6], [880, 0.9]]) tone('sine', f, f * 0.98, 0.5, 0.05, x, at); ring(x, y, true); noises.push({ i: G.music.i, j: G.music.j, v: 3, who: 'music' }); if (--G.music.left <= 0) G.music = null; }
   if (G.radio.left > 0) { const x = px(RADIO[0]), y = py(RADIO[1]); for (const at of [0, 0.25, 0.5]) tone('square', 300 + Math.random() * 400, 200, 0.18, 0.06, x, at); ring(x, y, true); noises.push({ i: RADIO[0], j: RADIO[1], v: 3, who: 'radio' }); G.radio.left--; }
   hud(); await sleep(350);
   for (const [m, who] of [[G.lis, 'The Listener'], [G.sta, 'The Stalker']]) if (catchCheck(m, who)) await sleep(2200);
@@ -469,7 +531,7 @@ async function reveal() {
     const near = alive().filter(s => !s.hidden).map(s => ({ s, d: bfs(L.i, L.j, 1).dist[key(s.i, s.j)] })).filter(o => o.d !== undefined).sort((a, b) => a.d - b.d)[0];
     if (near) target = { i: near.s.i, j: near.s.j }; else if (L.heard) target = { i: L.heard[0], j: L.heard[1] };
   }
-  const lsp = G.noise >= 8 ? 3 : 2; // survivors move 1 quietly or 3 loud, so a 3-4 square Listener left no escape
+  const lsp = (G.noise >= 8 ? 3 : 2) + (G.hx.rush === G.round ? 1 : 0); // survivors move 1 quietly or 3 loud, so a 3-4 square Listener left no escape
   if (target) {
     const b = bfs(L.i, L.j, 60), p = (key(target.i, target.j) in b.dist) ? pathTo(b, target.i, target.j) : [];
     const lured = target.who === 'knock'; if (p.length > 1) say(lured ? 'The Listener crawls toward the knocking.' : 'Something crawls through the ' + room(L.x, L.y) + '.', 3.5);
@@ -487,7 +549,7 @@ async function reveal() {
     if (lunge) { say('The Stalker pushes through the light!', 3); sfx.croak(S.x, 0.5); await sleep(900); }
     const b = bfs(S.i, S.j, 60), prey = alive().filter(s => !s.hidden && key(s.i, s.j) in b.dist).sort((a, c) => b.dist[key(a.i, a.j)] - b.dist[key(c.i, c.j)])[0];
     if (prey) {
-      const p = pathTo(b, prey.i, prey.j), ssp = lunge || G.noise >= 6 ? 2 : 1;
+      const p = pathTo(b, prey.i, prey.j), ssp = (lunge || G.noise >= 6 ? 2 : 1) + (G.hx.rush === G.round ? 1 : 0);
       say('A floorboard creaks in the ' + room(S.x, S.y) + '.', 3);
       for (let k = 1; k < p.length && k <= ssp; k++) { sfx.creak(px(p[k][0])); await sleep(520); await glide(S, p[k][0], p[k][1], 420); await sleep(380); if (catchCheck(S, 'The Stalker')) { await sleep(2200); break; } }
     }
@@ -559,6 +621,7 @@ function draw(dt) {
   for (const b of G.blocks) { const x = px(b.i), y = py(b.j); ctx.save(); ctx.translate(x, y); ctx.strokeStyle = '#6b4a2a'; ctx.lineWidth = 6; ctx.lineCap = 'round'; for (const a of [0.6, -0.6]) { ctx.save(); ctx.rotate(a); ctx.beginPath(); ctx.moveTo(-16, 0); ctx.lineTo(16, 0); ctx.stroke(); ctx.restore(); } ctx.restore(); }
   // creatures only exist on screen where a beam touches them (or for a moment after they take someone)
   for (const c of cones) { ctx.save(); poly(ctx, c.pts); ctx.clip(); ctx.globalAlpha = Math.min(1, c.fl); monsters(); const f = ctx.createRadialGradient(c.s.x, c.s.y, reach() * 0.45, c.s.x, c.s.y, reach()); f.addColorStop(0, 'rgba(2,4,6,0)'); f.addColorStop(1, 'rgba(2,4,6,0.6)'); ctx.globalAlpha = 1; ctx.fillStyle = f; ctx.fillRect(c.s.x - 400, c.s.y - 400, 800, 800); ctx.restore(); }
+  if (G.fx && G.hx.seeAll >= G.round) { ctx.save(); ctx.globalAlpha = 0.75; monsters(); ctx.restore(); }
   for (const m of [G.lis, G.sta]) if (m.show > 0) { m.show -= dt; ctx.save(); ctx.globalAlpha = Math.min(1, m.show); sprite(m === G.lis ? img.listener : img.stalker, m.x, m.y, m.rot, m === G.lis ? 100 : 84); ctx.restore(); }
   for (const c of cones) { ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(c.s.x, c.s.y, 4, c.s.x, c.s.y, reach()); g.addColorStop(0, `rgba(255,214,150,${0.09 * c.fl})`); g.addColorStop(1, 'rgba(255,214,150,0)'); ctx.fillStyle = g; poly(ctx, c.pts); ctx.fill(); ctx.globalCompositeOperation = 'source-over'; }
   // things you can use: marked clearly, but only where a torch reaches or right beside you
@@ -594,6 +657,10 @@ function draw(dt) {
     }
     { const x = px(FUSE[0]), y = py(FUSE[1]); if (seen(x, y)) { ctx.strokeStyle = G.fuse > 0 ? '#f3d36b' : 'rgba(243,211,107,0.8)'; ctx.lineWidth = 1.8; ctx.strokeRect(x - 9, y - 12, 18, 24); ctx.beginPath(); ctx.moveTo(x + 2, y - 8); ctx.lineTo(x - 3, y + 1); ctx.lineTo(x + 3, y + 1); ctx.lineTo(x - 2, y + 9); ctx.stroke(); lab('FUSE BOX', x, y + 22 + (plan ? 0 : 4), 'rgba(243,211,107,0.95)'); } }
     { const x = px(RADIO[0]), y = py(RADIO[1]), on = G.radio.left > 0; if (seen(x, y) || on) { ctx.strokeStyle = on ? '#9fd3ff' : 'rgba(159,211,255,0.8)'; ctx.lineWidth = 1.8; ctx.strokeRect(x - 12, y - 7, 24, 15); ctx.beginPath(); ctx.arc(x - 4, y + 0.5, 4, 0, 7); ctx.moveTo(x + 4, y - 3); ctx.lineTo(x + 9, y - 3); ctx.moveTo(x + 4, y + 1); ctx.lineTo(x + 9, y + 1); ctx.moveTo(x - 8, y - 7); ctx.lineTo(x - 2, y - 14); ctx.stroke(); lab(on ? 'RADIO ON' : G.radio.uses ? 'RADIO' : 'RADIO (DEAD)', x, y + 20 + (plan ? 0 : 4), 'rgba(159,211,255,0.95)'); } }
+    // the event of the moment: always marked, wherever it is, so nobody misses it
+    if (G.happen) { const x = px(G.happen.i), y = py(G.happen.j), r = 14 + pulse * 5; ctx.strokeStyle = `rgba(235,120,220,${0.6 + 0.4 * pulse})`; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke(); ctx.beginPath(); ctx.arc(x, y, r + 9, 0, 7); ctx.globalAlpha = 0.35; ctx.stroke(); ctx.globalAlpha = 1; ctx.fillStyle = '#eb78dc'; ctx.font = `700 ${plan ? 14 : 20}px 'IBM Plex Mono', monospace`; ctx.textAlign = 'center'; ctx.fillText('!', x, y + (plan ? 5 : 7)); lab(HAPPEN[G.happen.t].name, x, y + r + (plan ? 12 : 18), 'rgba(235,120,220,0.95)'); }
+    for (const d of G.drawers) if (d.shown && !d.open) { const x = px(d.i), y = py(d.j); ctx.strokeStyle = `rgba(240,210,122,${0.5 + 0.4 * pulse})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 16, 0, 7); ctx.stroke(); lab('KEY INSIDE', x, y - 20, 'rgba(240,210,122,0.95)'); }
+    if (G.music) { const x = px(G.music.i), y = py(G.music.j); lab('♪ MUSIC BOX', x, y + 4, `rgba(235,120,220,${0.6 + 0.4 * pulse})`); }
     // loose boards are always faintly marked: you can plan around them
     for (const [i, j] of G.creaks) { const x = px(i), y = py(j); ctx.strokeStyle = 'rgba(214,120,80,0.45)'; ctx.lineWidth = 1.2; ctx.setLineDash([3, 3]); for (const o of [-6, 0, 6]) { ctx.beginPath(); ctx.moveTo(x - 12, y + o); ctx.lineTo(x + 12, y + o + 2); ctx.stroke(); } ctx.setLineDash([]); }
     // the fallen: where the body lies, and the ghost itself

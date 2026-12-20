@@ -142,12 +142,12 @@ window.NET = (() => {
     s: G.surv.map(q => [q.name, q.i, q.j, r2(q.ang), q.torch ? 1 : 0, q.alive ? 1 : 0, q.hidden ? 1 : 0, q.bottles, q.ghost ? 1 : 0, q.body, q.charges, q.knocks]),
     fl: G.flares, bk: G.blocks,
     // the house: what a phone may know (a drawer's contents stay on the TV until someone opens it)
-    h: { need: G.need, kt: G.keysTotal, c: G.candles, se: G.sealed ? 1 : 0, dw: G.drawers.map(d => [d.i, d.j, d.open ? 1 : 0]), cr: G.creaks, fu: G.fuse, ra: [G.radio.left, G.radio.uses], sh: G.sta.held || 0 },
+    h: { need: G.need, kt: G.keysTotal, c: G.candles, se: G.sealed ? 1 : 0, dw: G.drawers.map(d => [d.i, d.j, d.open ? 1 : 0, d.shown ? 1 : 0]), cr: G.creaks, fu: G.fuse, ra: [G.radio.left, G.radio.uses], sh: G.sta.held || 0, hp: G.happen, hx: G.hx, mu: G.music },
     dr: G.doors, it: G.items.map(q => [q.t, q.i, q.j]), l: [G.lis.i, G.lis.j, r2(G.lis.rot)], st: [G.sta.i, G.sta.j, r2(G.sta.rot)] });
   const unpack = d => {
     newGame(d.s.map(q => q[0]));
     G.round = d.r; G.noise = d.n; G.keys = d.k; G.event = d.e;
-    const h = d.h || {}; if (h.need) { G.need = h.need; G.keysTotal = h.kt; G.candles = h.c; G.sealed = !!h.se; G.drawers = h.dw.map(([i, j, open]) => ({ i, j, open: !!open, has: null })); G.creaks = h.cr; G.fuse = h.fu; G.radio = { left: h.ra[0], uses: h.ra[1] }; G.sta.held = h.sh; }
+    const h = d.h || {}; if (h.need) { G.need = h.need; G.keysTotal = h.kt; G.candles = h.c; G.sealed = !!h.se; G.drawers = h.dw.map(([i, j, open, shown]) => ({ i, j, open: !!open, has: null, shown: !!shown })); G.happen = h.hp || null; G.hx = h.hx || {}; G.music = h.mu || null; G.creaks = h.cr; G.fuse = h.fu; G.radio = { left: h.ra[0], uses: h.ra[1] }; G.sta.held = h.sh; }
     G.doors = d.dr || [0, 1, 2, 3]; applyDoors(G.doors, G.sealed);
     d.s.forEach(([name, i, j, ang, torch, alive, hidden, bottles, ghost, body, charges, knocks]) => {
       const q = G.surv.find(z => z.name === name); Object.assign(q, { i, j, x: px(i), y: py(j), ang, torch: !!torch, alive: !!alive, hidden: !!hidden, bottles, ghost: !!ghost, body, charges: charges ?? q.charges, knocks: knocks ?? q.knocks });
@@ -156,7 +156,7 @@ window.NET = (() => {
     G.items = d.it.map(([t, i, j]) => ({ t, i, j }));
     Object.assign(G.lis, { i: d.l[0], j: d.l[1], x: px(d.l[0]), y: py(d.l[1]), rot: d.l[2] });
     Object.assign(G.sta, { i: d.st[0], j: d.st[1], x: px(d.st[0]), y: py(d.st[1]), rot: d.st[2] });
-    $('event').innerHTML = G.event ? '<b>THIS ROUND</b> ' + G.event.text : '';
+    showEvent();
     hud();
   };
   const snapshot = () => JSON.parse(JSON.stringify(G, (k, v) => (k === 'rings' || k === 'fx' ? [] : v)));
@@ -284,7 +284,7 @@ window.NET = (() => {
       const pi = p.i | 0, pj = p.j | 0, ta = p.throwAt ? [p.throwAt[0] | 0, p.throwAt[1] | 0] : null, g = SIG[name];
       // the TV only takes what the rules allow: no bottle through a wall, a signature only with a charge and in reach
       const sig = p.sig && g && p.sig.t === g.t && s.charges > 0 && !s.ghost && (g.t === 'hush' || (Array.isArray(p.sig.at) && sigOk(name, pi, pj, p.sig.at[0] | 0, p.sig.at[1] | 0))) ? { t: g.t, at: g.t === 'hush' ? null : [p.sig.at[0] | 0, p.sig.at[1] | 0] } : null;
-      s.plan = { i: pi, j: pj, path: p.path.map(q => [q[0] | 0, q[1] | 0]), ang: +p.ang || 0, torch: !!p.torch, throwAt: ta && canThrow(pi, pj, ta[0], ta[1]) ? ta : null, hide: !!p.hide, picked: true, knock: !!p.knock && s.ghost && s.knocks > 0, sig, act: ['search', 'fuse', 'radio'].includes(p.act) && !s.ghost ? p.act : null };
+      s.plan = { i: pi, j: pj, path: p.path.map(q => [q[0] | 0, q[1] | 0]), ang: +p.ang || 0, torch: !!p.torch, throwAt: ta && canThrow(pi, pj, ta[0], ta[1]) ? ta : null, hide: !!p.hide, picked: true, knock: !!p.knock && s.ghost && s.knocks > 0, sig, act: ['search', 'fuse', 'radio', 'event'].includes(p.act) && !s.ghost ? p.act : null };
       s.locked = true; tone('sine', 660, 660, 0.25, 0.08); check();
     }
     net.onReveal = () => raw({ t: 'send', to: '*', msg: { t: 'reveal', round: G.round } });

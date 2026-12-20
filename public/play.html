@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script>try { if ((localStorage.hhName && localStorage.hhCode) || (sessionStorage.hhName && sessionStorage.hhCode)) document.documentElement.classList.add('resuming'); } catch (e) {}</script>
 <title>Hollow House</title>
-<meta name="claude:search" content="A playable turn-based prototype of a co-op horror party game seen from above. Four survivors each choose a move in secret by passing the phone, then a reveal plays out in a dark house lit only by torch cones while a blind creature follows noise and another moves only when unlit. Find two of the three keys and get everyone to the front door. Dark grainy look with synthesized sound.">
+<meta name="claude:search" content="A playable turn-based prototype of a co-op horror party game seen from above. Four survivors each choose a move in secret by passing the phone, then a reveal plays out in a dark house lit only by torch cones while a blind creature follows noise and another moves only when unlit. Find the keys and get everyone to the front door. Dark grainy look with synthesized sound.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Special+Elite&family=IBM+Plex+Mono:wght@400;600&display=swap">
 <style>
   html, body { margin: 0; background: #050505; color: #d6cfba; min-height: 100%; }
@@ -164,6 +164,7 @@
   <span><i style="border: 2px solid #4fb3bd; border-style: dashed"></i>HIDING PLACE</span>
   <span><i style="border: 2px solid #d6b478"></i>DRAWER</span>
   <span><i style="border: 2px dashed #d67850; border-radius: 0"></i>LOOSE BOARD</span>
+  <span><i style="border: 2px solid #eb78dc"></i>HOUSE EVENT</span>
   <span><i style="border-radius: 50%; border: 2px solid #c77fb0"></i>FALLEN FRIEND, STAND BESIDE TO REVIVE</span>
 </div>
 <details id="layers" class="fold">
@@ -185,6 +186,7 @@
   <p><b>The Listener</b> is blind. It crawls to the loudest sound of the round, three squares at a time. If nothing made noise it only takes someone standing right beside it.</p>
   <p><b>The Stalker</b> walks one square toward the nearest survivor, two when the house is loud, but not in a round that starts with a torch pointed at it.</p>
   <p><b>Win</b> by finding the keys you need (2 with two players, 3 with more) and getting every living survivor to the foyer by the front door. Walk over keys and bottles to pick them up, or search a drawer: some keys are shut inside. With two players the bedroom is boarded up.</p>
+  <p><b>House events</b>: now and then something happens somewhere in the house, marked in pink. It is a trade. Nobody has to go. Anyone who wants it walks onto it or beside it and picks its card.</p>
   <p><b>The house</b>: loose boards are always loud. The fuse box lights the hallway and foyer for 3 rounds, loudly. The radio plays for 3 rounds and draws the Listener. A light holds the Stalker for 2 rounds, then it lunges. Each revive burns a candle. Ghosts have a few knocks; each key found gives one back.</p>
   <p><b>Skills.</b> Dad sees any creature within three squares, even in the dark. Mia moves two squares in silence and starts with two bottles. Leo moves up to four squares and picks up anything he passes. Mom revives from three squares away.</p>
   <p><b>Special moves</b> use a charge, and every key found gives everyone one back. Dad's <b>Flare</b> lights a 3 by 3 area for two rounds. Mia's <b>Decoy</b> ticks loudly up to six squares away, even through walls. Leo's <b>Slam</b> bars one square beside him for two rounds. Mom's <b>Hush</b> silences everyone within two squares and drops the noise by three.</p>
