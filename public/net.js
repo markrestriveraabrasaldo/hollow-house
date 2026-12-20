@@ -281,7 +281,7 @@ window.NET = (() => {
       camTo = { x: 640, y: 360, z: 1 }; MIA.x = 640; MIA.y = 360; PANW = 520;
       for (const s of G.surv) { s.locked = false; s.plan = null; }
       try { sessionStorage.hhGame = JSON.stringify(snapshot()); } catch (e) {}
-      say(G.round === 1 ? 'On your phone: 1. tap a lit square. 2. pick what to do. 3. hold to lock in.' : 'Round ' + G.round + '. Choose on your phones.', 99);
+      say(G.round === 1 ? 'You wake up in the ' + room(G.surv[0].x, G.surv[0].y) + '. On your phone: 1. tap a lit square. 2. pick what to do. 3. hold to lock in.' : 'Round ' + G.round + '. Choose on your phones.', 99);
       buttons(); status(); sendState(); net.settings(); check();
     };
     function onPlan(name, msg) {

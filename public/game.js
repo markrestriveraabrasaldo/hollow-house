@@ -253,6 +253,19 @@ let G, cam = { x: 640, y: 360, z: 1 }, camTo = { x: 640, y: 360, z: 1 }, tclock 
 function newGame(names) {
   const starts = [[11, 10], [12, 10], [13, 10], [12, 11]], use = PEOPLE.map((p, n) => [...p, n]).filter(p => !names || names.includes(p[0]));
   const C = SCALE[Math.max(1, Math.min(4, use.length))], doors = pickDoors(C.sealed), rnd = a => a[Math.random() * a.length | 0];
+  // the team wakes up together somewhere in the house (never in the foyer by the door), on clear floor, and only
+  // where the house leaves room for the Listener to start far away
+  {
+    const fixed = new Set([...Object.values(REGIONS).flatMap(r => [...r.keys, ...r.drawers]), [12, 4], [3, 10], [20, 8], [17, 11], FUSE, RADIO].map(([i, j]) => key(i, j)));
+    const clear = (i, j) => walk(i, j) && !fixed.has(key(i, j)) && !HIDES[key(i, j)] && !inExit({ i, j }) && room(px(i), py(j)) !== 'foyer';
+    const by = {}; for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) if (clear(i, j)) (by[room(px(i), py(j))] ||= []).push([i, j]);
+    for (let t = 0; t < 60; t++) {
+      const r = rnd(Object.keys(by)), c = rnd(by[r]), b = bfs(c[0], c[1], 2), cl = Object.keys(b.dist).map(k => k.split(',').map(Number)).filter(([i, j]) => clear(i, j)).sort((a, z) => b.dist[key(...a)] - b.dist[key(...z)]).slice(0, 4);
+      if (cl.length < 4) continue;
+      const d = bfs(c[0], c[1], 80).dist; if (Object.values(d).filter(v => v >= 16).length < 25) continue;
+      starts.splice(0, 4, ...cl); break;
+    }
+  }
   // keys: one in each of a few parts of the house; about half lie in the open, the rest are shut in a drawer
   const regions = Object.keys(REGIONS).filter(r => !(C.sealed && REGIONS[r].wing)).sort(() => Math.random() - 0.5).slice(0, C.keys);
   const drawers = [], items = [];
@@ -267,14 +280,15 @@ function newGame(names) {
   const busy = new Set([...starts, FUSE, RADIO, ...items.map(t => [t.i, t.j]), ...drawers.map(d => [d.i, d.j]), ...Object.keys(HIDES).map(k => k.split(',').map(Number)), ...DOORWAYS.filter(d => d.walk).map(d => d.walk)].map(([i, j]) => key(i, j)));
   const floorSq = []; for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) if (walk(i, j) && !busy.has(key(i, j)) && !(j >= 9 && i >= 8 && i <= 15)) floorSq.push([i, j]);
   const creaks = floorSq.sort(() => Math.random() - 0.5).slice(0, 6);
-  // the creatures start somewhere new each game: far from every player (12 steps with 1-2 players, 14 with more),
+  // the creatures start somewhere new each game: the Listener far from every player (12 steps with 1-2 players, 15 with
+  // more), the Stalker at least 7 steps off, so it can be close by;
   // in two different rooms and at least 6 steps apart, never on a key, drawer or bottle
   const fromAll = use.map(([, , n]) => bfs(starts[n][0], starts[n][1], 80).dist), far = {}; for (const k of Object.keys(fromAll[0] || {})) far[k] = Math.min(...fromAll.map(d => d[k] ?? 99)); const minD = use.length <= 2 ? 12 : 14, taken = new Set([...items.map(t => key(t.i, t.j)), ...drawers.map(d => key(d.i, d.j))]);
-  const spots = Object.keys(far).filter(k => far[k] >= minD && !taken.has(k) && !HIDES[k]).map(k => k.split(',').map(Number)), pick = a => a[Math.random() * a.length | 0];
+  const spots = Object.keys(far).filter(k => far[k] >= 7 && !taken.has(k) && !HIDES[k]).map(k => k.split(',').map(Number)), pick = a => a[Math.random() * a.length | 0];
   // pick a room first, then a square in it, so a big room is not chosen more often than a small one
   const inRoom = list => { const by = {}; for (const q of list) (by[room(px(q[0]), py(q[1]))] ||= []).push(q); const r = pick(Object.keys(by)); return r ? pick(by[r]) : null; };
   // the Listener hunts by sound and moves fastest, so in bigger groups it starts further off: 15 steps from everyone
-  const lisMin = use.length <= 2 ? minD : 15, ls = inRoom(spots.filter(([i, j]) => far[key(i, j)] >= lisMin)) || inRoom(spots) || [8, 1], lsD = bfs(ls[0], ls[1], 80).dist, lsRoom = room(px(ls[0]), py(ls[1]));
+  const lisMin = use.length <= 2 ? minD : 15, ls = inRoom(spots.filter(([i, j]) => far[key(i, j)] >= lisMin)) || inRoom(spots.filter(([i, j]) => far[key(i, j)] >= minD)) || inRoom(spots) || [8, 1], lsD = bfs(ls[0], ls[1], 80).dist, lsRoom = room(px(ls[0]), py(ls[1]));
   const ss = inRoom(spots.filter(([i, j]) => (lsD[key(i, j)] ?? 99) >= 6 && room(px(i), py(j)) !== lsRoom)) || inRoom(spots.filter(([i, j]) => (lsD[key(i, j)] ?? 99) >= 6)) || [2, 2];
   G = {
     extra: use.length === 2 ? Object.fromEntries(use.map((p, n) => [p[0], PEOPLE.filter(q => !names || !names.includes(q[0])).map(q => q[0])[n]])) : null,
@@ -658,6 +672,10 @@ function draw(dt) {
   if (G.fuse > 0) { dx.fillStyle = 'rgba(0,0,0,0.8)'; for (const [x, y, w, h] of FUSE_RECTS) dx.fillRect(x, y, w, h); }
   for (const f of G.flares) { const x = px(f.i), y = py(f.j), R = T * ((f.r || 1) + 1.2), g = dx.createRadialGradient(x, y, 10, x, y, R); g.addColorStop(0, 'rgba(0,0,0,0.95)'); g.addColorStop(0.6, 'rgba(0,0,0,0.8)'); g.addColorStop(1, 'rgba(0,0,0,0)'); dx.fillStyle = g; dx.fillRect(x - R, y - R, R * 2, R * 2); }
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'medium'; ctx.drawImage(dark, 0, 0, cv.width, cv.height); ctx.imageSmoothingQuality = 'high'; world(ctx);
+  // the way out: the front door is always marked, and glows once the team has the keys it needs
+  { const x0 = px(8) - T / 2, x1 = px(15) + T / 2, y0 = py(10) - T / 2, y1 = py(ROWS - 1) + T / 2, ready = G.keys >= G.need, k = ready ? 0.55 + 0.35 * Math.sin(tclock * 3) : 0.45;
+    ctx.save(); ctx.strokeStyle = `rgba(127,208,122,${k})`; ctx.lineWidth = plan ? 2 : 3; ctx.setLineDash([10, 8]); ctx.strokeRect(x0 + 3, y0 + 3, x1 - x0 - 6, y1 - y0 - 6); ctx.setLineDash([]);
+    ctx.fillStyle = `rgba(127,208,122,${Math.min(1, k + 0.3)})`; ctx.font = `600 ${plan ? 12 : 18}px 'IBM Plex Mono', monospace`; ctx.textAlign = 'center'; const lt = ready ? 'FRONT DOOR: GET EVERYONE HERE' : 'FRONT DOOR', lw = ctx.measureText(lt).width + 16, lh = plan ? 18 : 26; ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect((x0 + x1) / 2 - lw / 2, y0 + 8, lw, lh); ctx.fillStyle = `rgba(127,208,122,${Math.min(1, k + 0.3)})`; ctx.fillText(lt, (x0 + x1) / 2, y0 + 8 + lh * 0.72); ctx.restore(); }
   if (G.sealed) { const x = OX + 18.5 * T, y = OY - T / 2 - 20, w = 1190 - x, h = OY + 6.5 * T - y; ctx.fillStyle = 'rgba(0,0,0,0.85)'; ctx.fillRect(x, y, w, h); ctx.strokeStyle = '#4a3420'; ctx.lineWidth = 9; for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.moveTo(x + 10, y + 60 + k * 90); ctx.lineTo(x + w - 10, y + 30 + k * 90); ctx.stroke(); } ctx.fillStyle = 'rgba(214,207,186,0.6)'; ctx.font = "600 18px 'IBM Plex Mono', monospace"; ctx.textAlign = 'center'; ctx.fillText('BOARDED UP', x + w / 2, y + h / 2 + 6); }
   // on a phone the rooms show faintly through the dark while you plan, so walls and doorways can be read
   if (plan && PHONEV && img.house.complete && img.house.naturalWidth) { ctx.save(); ctx.globalAlpha = 0.2; ctx.drawImage(img.house, 0, 0, 1280, 720); ctx.restore(); }

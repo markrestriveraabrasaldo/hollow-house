@@ -51,7 +51,7 @@ window.HOWTO = (() => {
     const stale = () => id !== runId; document.body.classList.add('idle');
     const n = G.need, total = G.keysTotal, small = G.sealed;
     step = 1; tell();
-    show('HOW TO PLAY', `<b>Find ${n} of the ${total} keys</b> hidden around the house: some lie on the floor, some are shut in drawers.<br><br><b>Then everyone still standing</b> meets in the foyer, by the front door, and you all get out.` + (small ? '<br><br>With two of you, the bedroom is boarded up.' : ''));
+    show('HOW TO PLAY', `<b>You wake up together</b> somewhere in the dark house. It is a different room every game.<br><br><b>Find ${n} of the ${total} keys</b> hidden around the house: some lie on the floor, some are shut in drawers.<br><br><b>Then everyone still standing</b> meets at the front door, marked in green, and you all get out.` + (small ? '<br><br>With two of you, the bedroom is boarded up.' : ''));
     await wait(11000); if (stale()) return; if (skipped) return finish();
     // part 2: the phone, shown on the TV, so nobody has to learn it from their own small screen
     step = 2; tell();
