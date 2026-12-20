@@ -226,7 +226,8 @@ async function takeHappen(s) {
     for (let tries = 0; tries < 40; tries++) {
       const add = shut[Math.random() * shut.length | 0], drop = was[Math.random() * was.length | 0], nd = was.filter(k => k !== drop).concat(add === undefined ? [] : [add]).sort((a, b) => a - b);
       if (PAIRS.some(([a, b]) => nd.includes(a) && nd.includes(b))) continue;
-      applyDoors(nd, G.sealed); if (worstTrap() <= 3 && !G.surv.some(q => !walk(q.i, q.j))) { G.doors = nd; break; }
+      applyDoors(nd, G.sealed); const spots = [...G.surv.map(q => q.body || [q.i, q.j]), ...G.surv.map(q => [q.i, q.j]), ...[G.lis, G.sta, ...G.items, ...G.drawers].map(q => [q.i, q.j])];
+      if (worstTrap() <= 3 && !spots.some(([a, b]) => !walk(a, b))) { G.doors = nd; break; }
       applyDoors(was, G.sealed);
     }
     out.push(noisy(4)); G.noise = Math.min(12, G.noise + 1); say(s.name + ' forces the door. Somewhere else, another one slams shut.', 3.5);
@@ -560,6 +561,8 @@ async function reveal() {
   if (!left.length) return finish('NO ONE GOT OUT', 'The house keeps you all. You lasted ' + G.round + ' rounds.');
   if (G.keys >= G.need && left.every(inExit)) return finish(left.length === G.surv.length ? 'EVERYONE GOT OUT' : left.length + ' OF ' + G.surv.length + ' GOT OUT', 'The door gave way on round ' + G.round + '.');
   if (G.keys >= G.need) say('You have the keys you need. Get everyone to the front door.', 4);
+  // the draft only blew the torches out for its own round
+  if (G.hx.draft === G.round) for (const s of G.surv) if (s.alive && !s.hidden) s.torch = !!s.plan.torch;
   if (G.fuse > 0 && --G.fuse === 0) say('The fuse blows. The lights go out.', 3);
   for (const f of G.flares) f.left--; for (const b of G.blocks) b.left--;
   G.flares = G.flares.filter(f => f.left > 0); G.blocks = G.blocks.filter(b => b.left > 0);

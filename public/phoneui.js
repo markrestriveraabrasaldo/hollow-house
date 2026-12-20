@@ -141,7 +141,7 @@ window.PUI = (() => {
       else if (!p.sig) a += g.t === 'slam' ? '. Now tap the square beside you to bar.' : '. Now tap where the ' + g.short.toLowerCase() + ' goes.';
       else a += g.t === 'flare' ? ', then lights a flare in ' + where(p.sig.at[0], p.sig.at[1]) + '.' : g.t === 'decoy' ? ', then sets a decoy ticking in ' + where(p.sig.at[0], p.sig.at[1]) + '.' : ', then slams a barricade beside ' + (s.name === 'Leo' ? 'him' : 'them') + '.';
     } else a += '.';
-    if (!s.ghost && p.card !== 'hide') a += p.torch ? ' Torch on: drag the map to point it.' : ' Torch off.';
+    if (!s.ghost && p.card !== 'hide') a += G.hx && G.hx.draft === G.round ? ' The draft blows your torch out this round.' : p.torch ? ' Torch on: drag the map to point it.' : ' Torch off.';
     return a;
   }
   const ready = () => { const s = me(), p = s.plan; return p.chosen && mode !== 'target' && !(p.card === 'throw' && !p.throwAt) && !(p.card === 'sig' && !p.sig); };
@@ -158,7 +158,7 @@ window.PUI = (() => {
       || '<div class="empty">Your choices for that square show up here.</div>';
     for (const b of $('cards').querySelectorAll('button')) b.onclick = () => pick(b.dataset.id);
     $('planLine').textContent = sentence();
-    const t = $('torchSw'); t.style.visibility = s.ghost || !p.chosen || p.hide ? 'hidden' : 'visible';
+    const t = $('torchSw'); t.style.visibility = s.ghost || !p.chosen || p.hide || (G.hx && G.hx.draft === G.round) ? 'hidden' : 'visible';
     t.textContent = p.torch ? 'TORCH ON' : 'TORCH OFF'; t.className = p.torch ? 'ghost' : 'ghost on'; t.setAttribute('aria-pressed', p.torch ? 'true' : 'false');
     const h = $('bHold'); h.disabled = !ready();
     $('holdText').textContent = ready() ? 'HOLD TO LOCK IN' : !p.chosen ? 'PICK A SQUARE' : 'TAP THE MAP';

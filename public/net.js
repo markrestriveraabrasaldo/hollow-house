@@ -279,7 +279,7 @@ window.NET = (() => {
     function onPlan(name, msg) {
       if (!G || G.phase !== 'waiting' || msg.t !== 'plan' || msg.round !== G.round) return;
       const s = G.surv.find(q => q.name === name); if (!s || s.locked) return;
-      const p = msg.plan, ok = p && Array.isArray(p.path) && p.path.length >= 1 && p.path.length <= 5;
+      const p = msg.plan, ok = p && Array.isArray(p.path) && p.path.length >= 1 && p.path.length <= 6;
       if (!ok) return stay(s), check();
       const pi = p.i | 0, pj = p.j | 0, ta = p.throwAt ? [p.throwAt[0] | 0, p.throwAt[1] | 0] : null, g = SIG[name];
       // the TV only takes what the rules allow: no bottle through a wall, a signature only with a charge and in reach
