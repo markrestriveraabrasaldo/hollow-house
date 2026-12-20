@@ -139,15 +139,18 @@ window.NET = (() => {
   // the parts of the game state a phone needs; animation leftovers stay behind
   const r2 = v => Math.round(v * 100) / 100;
   const pack = () => ({ r: G.round, n: G.noise, k: G.keys, e: G.event,
-    s: G.surv.map(q => [q.name, q.i, q.j, r2(q.ang), q.torch ? 1 : 0, q.alive ? 1 : 0, q.hidden ? 1 : 0, q.bottles, q.ghost ? 1 : 0, q.body, q.charges]),
+    s: G.surv.map(q => [q.name, q.i, q.j, r2(q.ang), q.torch ? 1 : 0, q.alive ? 1 : 0, q.hidden ? 1 : 0, q.bottles, q.ghost ? 1 : 0, q.body, q.charges, q.knocks]),
     fl: G.flares, bk: G.blocks,
+    // the house: what a phone may know (a drawer's contents stay on the TV until someone opens it)
+    h: { need: G.need, kt: G.keysTotal, c: G.candles, se: G.sealed ? 1 : 0, dw: G.drawers.map(d => [d.i, d.j, d.open ? 1 : 0]), cr: G.creaks, fu: G.fuse, ra: [G.radio.left, G.radio.uses], sh: G.sta.held || 0 },
     dr: G.doors, it: G.items.map(q => [q.t, q.i, q.j]), l: [G.lis.i, G.lis.j, r2(G.lis.rot)], st: [G.sta.i, G.sta.j, r2(G.sta.rot)] });
   const unpack = d => {
     newGame(d.s.map(q => q[0]));
     G.round = d.r; G.noise = d.n; G.keys = d.k; G.event = d.e;
-    G.doors = d.dr || [0, 1, 2, 3]; applyDoors(G.doors);
-    d.s.forEach(([name, i, j, ang, torch, alive, hidden, bottles, ghost, body, charges]) => {
-      const q = G.surv.find(z => z.name === name); Object.assign(q, { i, j, x: px(i), y: py(j), ang, torch: !!torch, alive: !!alive, hidden: !!hidden, bottles, ghost: !!ghost, body, charges: charges ?? q.charges });
+    const h = d.h || {}; if (h.need) { G.need = h.need; G.keysTotal = h.kt; G.candles = h.c; G.sealed = !!h.se; G.drawers = h.dw.map(([i, j, open]) => ({ i, j, open: !!open, has: null })); G.creaks = h.cr; G.fuse = h.fu; G.radio = { left: h.ra[0], uses: h.ra[1] }; G.sta.held = h.sh; }
+    G.doors = d.dr || [0, 1, 2, 3]; applyDoors(G.doors, G.sealed);
+    d.s.forEach(([name, i, j, ang, torch, alive, hidden, bottles, ghost, body, charges, knocks]) => {
+      const q = G.surv.find(z => z.name === name); Object.assign(q, { i, j, x: px(i), y: py(j), ang, torch: !!torch, alive: !!alive, hidden: !!hidden, bottles, ghost: !!ghost, body, charges: charges ?? q.charges, knocks: knocks ?? q.knocks });
     });
     G.flares = d.fl || []; G.blocks = d.bk || [];
     G.items = d.it.map(([t, i, j]) => ({ t, i, j }));
@@ -217,7 +220,7 @@ window.NET = (() => {
       $('ctitle').textContent = 'HOLLOW HOUSE'; $('tip').textContent = '';
       if (MODE === 'room') { $('ctext').textContent = 'Opening a room for the phones…'; $('go').style.display = 'none'; }
       // a TV that reloads mid-game picks up at the start of the same round: in the room preview from this tab, otherwise from the server
-      if (MODE === 'room') try { const g = sessionStorage.hhGame && JSON.parse(sessionStorage.hhGame); if (g && g.phase === 'waiting') { G = g; G.rings = []; G.fx = []; hud(); rollEvent(); setTimeout(() => net.tvTurn(), 300); } } catch (e) {}
+      if (MODE === 'room') try { const g = sessionStorage.hhGame && JSON.parse(sessionStorage.hhGame); if (g && g.phase === 'waiting') { G = g; G.rings = []; G.fx = []; applyDoors(G.doors, G.sealed); hud(); rollEvent(); setTimeout(() => net.tvTurn(), 300); } } catch (e) {}
       // like a party game: a start page first, and the room with its QR opens when someone presses START GAME
       if (MODE === 'ws' && !sessionStorage.hhRoom) {
         back(); $('ctext').innerHTML = 'A co-op horror game for the whole family. The TV shows the house. Everyone plays on their own phone.<br><br>Turn the sound on.';
@@ -253,7 +256,7 @@ window.NET = (() => {
       $('status').innerHTML = rows + (missing && missing < G.surv.length ? '<button id="skip" class="ghost">SKIP THE REST</button>' : '');
       const sk = $('skip'); if (sk) sk.onclick = () => { for (const s of G.surv) if (!s.locked) stay(s); check(); };
     };
-    const stay = s => { s.plan = { i: s.i, j: s.j, path: [[s.i, s.j]], ang: s.ang, torch: s.torch && !s.ghost, throwAt: null, hide: s.hidden, picked: true, knock: false, sig: null }; s.locked = true; };
+    const stay = s => { s.plan = { i: s.i, j: s.j, path: [[s.i, s.j]], ang: s.ang, torch: s.torch && !s.ghost, throwAt: null, hide: s.hidden, picked: true, knock: false, sig: null, act: null }; s.locked = true; };
     // a survivor whose phone is gone (asleep, closed, out of battery) stays still once everyone with a phone has
     // locked in, after a short wait in case it comes back; they rejoin the next round as soon as the phone does
     let awayT = null;
@@ -281,7 +284,7 @@ window.NET = (() => {
       const pi = p.i | 0, pj = p.j | 0, ta = p.throwAt ? [p.throwAt[0] | 0, p.throwAt[1] | 0] : null, g = SIG[name];
       // the TV only takes what the rules allow: no bottle through a wall, a signature only with a charge and in reach
       const sig = p.sig && g && p.sig.t === g.t && s.charges > 0 && !s.ghost && (g.t === 'hush' || (Array.isArray(p.sig.at) && sigOk(name, pi, pj, p.sig.at[0] | 0, p.sig.at[1] | 0))) ? { t: g.t, at: g.t === 'hush' ? null : [p.sig.at[0] | 0, p.sig.at[1] | 0] } : null;
-      s.plan = { i: pi, j: pj, path: p.path.map(q => [q[0] | 0, q[1] | 0]), ang: +p.ang || 0, torch: !!p.torch, throwAt: ta && canThrow(pi, pj, ta[0], ta[1]) ? ta : null, hide: !!p.hide, picked: true, knock: !!p.knock, sig };
+      s.plan = { i: pi, j: pj, path: p.path.map(q => [q[0] | 0, q[1] | 0]), ang: +p.ang || 0, torch: !!p.torch, throwAt: ta && canThrow(pi, pj, ta[0], ta[1]) ? ta : null, hide: !!p.hide, picked: true, knock: !!p.knock && s.ghost && s.knocks > 0, sig, act: ['search', 'fuse', 'radio'].includes(p.act) && !s.ghost ? p.act : null };
       s.locked = true; tone('sine', 660, 660, 0.25, 0.08); check();
     }
     net.onReveal = () => raw({ t: 'send', to: '*', msg: { t: 'reveal', round: G.round } });
@@ -420,7 +423,7 @@ window.NET = (() => {
     }
     net.sendPlan = () => {
       const s = G.surv[G.cur], p = s.plan;
-      lastPlan = { i: p.i, j: p.j, path: p.path, ang: p.ang, torch: p.torch, throwAt: p.throwAt, hide: p.hide, knock: p.knock, sig: p.sig || null };
+      lastPlan = { i: p.i, j: p.j, path: p.path, ang: p.ang, torch: p.torch, throwAt: p.throwAt, hide: p.hide, knock: p.knock, sig: p.sig || null, act: p.act || null };
       if (MODE === 'ws') {
         // the move is kept on this phone until the server says it has it, and sent again after any drop
         const p = { id: Math.random().toString(36).slice(2) + Date.now().toString(36), round: G.round, plan: lastPlan };

@@ -32,11 +32,12 @@ window.PUI = (() => {
     if (s.hidden) { p.hide = true; p.card = 'hide'; p.chosen = true; }
     render();
   }
+  const creaky = path => path.slice(1).some(([i, j]) => creakAt(i, j));
   const occupied = (s, i, j) => G.surv.some(o => o !== s && o.alive && o.i === i && o.j === j);
   function setDest(i, j) {
     const s = me(), p = s.plan;
     p.i = i; p.j = j; p.path = pathTo(s.reachB, i, j); p.picked = true; p.chosen = true;
-    p.hide = false; p.throwAt = null; p.sig = null; p.card = 'move'; mode = 'move';
+    p.hide = false; p.throwAt = null; p.sig = null; p.act = null; p.card = 'move'; mode = 'move';
     if (p.path.length > 1) { const a = p.path[p.path.length - 2]; p.ang = Math.atan2(j - a[1], i - a[0]); }
     if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
   }
@@ -87,13 +88,17 @@ window.PUI = (() => {
   function cards() {
     const s = me(), p = s.plan, out = [];
     if (!p.chosen) return out;
-    const d = p.path.length - 1, loud = !s.ghost && d > quiet(s);
+    const d = p.path.length - 1, board = !s.ghost && creaky(p.path), loud = !s.ghost && (d > quiet(s) || board);
     if (s.ghost) {
       out.push({ id: 'move', title: d ? 'Drift there' : 'Stay here', desc: 'Nothing can hurt you. You see creatures near you.', cost: 'Silent', ok: true });
-      out.push({ id: 'knock', title: 'Knock', desc: 'Bang on the wall where you end up.', cost: 'Loud: draws what hears', ok: true, warm: true });
+      out.push({ id: 'knock', title: 'Knock', desc: 'Bang on the wall where you end up. Quieter than someone running.', cost: s.knocks > 0 ? 'A noise that draws what hears · ' + s.knocks + ' left' : 'No knocks left. Each key found gives one back.', ok: s.knocks > 0, warm: true });
       return out;
     }
-    out.push({ id: 'move', title: d === 0 ? 'Stay here' : loud ? 'Run there' : 'Sneak there', desc: d === 0 ? 'Keep still and keep watch.' : 'Just move. Keep your hands free.', cost: loud ? 'Loud' : 'Quiet', ok: true, warm: loud });
+    out.push({ id: 'move', title: d === 0 ? 'Stay here' : loud ? 'Run there' : 'Sneak there', desc: d === 0 ? 'Keep still and keep watch.' : board ? 'The way crosses a loose board.' : 'Just move. Keep your hands free.', cost: board ? 'Loud: loose board' : loud ? 'Loud' : 'Quiet', ok: true, warm: loud });
+    const dr = drawerAt(p.i, p.j);
+    if (dr && !dr.open) out.push({ id: 'search', title: 'Search the drawer', desc: 'Look inside when you get there. It might hold a key or a bottle.', cost: 'A small noise', ok: true });
+    if (p.i === FUSE[0] && p.j === FUSE[1] && G.fuse <= 0) out.push({ id: 'fuse', title: 'Throw the fuse', desc: 'The hallway and the foyer light up for 3 rounds. Light holds the Stalker.', cost: 'Very loud', ok: true, warm: true });
+    if (radioReach(p.i, p.j)) out.push({ id: 'radio', title: 'Switch on the radio', desc: 'It plays in the ' + room(px(RADIO[0]), py(RADIO[1])) + ' for 3 rounds and draws the Listener there.', cost: 'Loud, at the radio · ' + G.radio.uses + (G.radio.uses === 1 ? ' use' : ' uses') + ' left', ok: true, warm: true });
     const spot = HIDES[key(p.i, p.j)];
     if (spot) out.push({ id: 'hide', title: 'Hide', desc: 'Hide ' + (spot.startsWith('the') ? 'in ' : '') + spot + '. Torch off.', cost: loud ? 'Safe only if you get there quietly' : 'Silent', ok: true });
     out.push({ id: 'throw', title: 'Throw a bottle', desc: s.bottles ? 'Then tap where it lands. Never through a wall.' : 'You have no bottles. Pick one up first.', cost: s.bottles ? 'Loud where it lands · ' + s.bottles + ' left' : 'None left', ok: s.bottles > 0, warm: true });
@@ -103,8 +108,9 @@ window.PUI = (() => {
   }
   function pick(id) {
     const s = me(), p = s.plan;
-    p.hide = false; p.throwAt = null; p.sig = null; p.knock = false; mode = 'move'; p.card = id;
+    p.hide = false; p.throwAt = null; p.sig = null; p.knock = false; p.act = null; mode = 'move'; p.card = id;
     if (id === 'hide') p.hide = true;
+    else if (id === 'search' || id === 'fuse' || id === 'radio') p.act = id;
     else if (id === 'knock') p.knock = true;
     else if (id === 'throw') mode = 'target';
     else if (id === 'sig') { const g = SIG[s.name]; if (g.t === 'hush') p.sig = { t: 'hush' }; else mode = 'target'; }
@@ -117,9 +123,13 @@ window.PUI = (() => {
   function sentence() {
     const s = me(), p = s.plan;
     if (!p.chosen) return s.ghost ? 'Tap a square to drift there, or tap yourself to stay.' : 'Tap a lit square to go there, or tap yourself to stay. Pale squares are quiet, orange ones loud.';
-    const d = p.path.length - 1, loud = !s.ghost && d > quiet(s);
+    const d = p.path.length - 1, loud = !s.ghost && (d > quiet(s) || creaky(p.path));
     let a = d === 0 ? s.name + ' stays in ' + where(p.i, p.j) : s.name + (s.ghost ? ' drifts ' : loud ? ' runs ' : ' sneaks ') + d + (d === 1 ? ' square' : ' squares') + ' into ' + where(p.i, p.j) + (s.ghost ? '' : loud ? ' (loud)' : ' (quiet)');
+    if (!s.ghost && creaky(p.path)) a += ' over a loose board';
     if (p.card === 'hide') a += ', then hides.';
+    else if (p.card === 'search') a += ', then searches the drawer.';
+    else if (p.card === 'fuse') a += ', then throws the fuse.';
+    else if (p.card === 'radio') a += ', then switches on the radio.';
     else if (p.card === 'knock') a += ', then knocks.';
     else if (p.card === 'throw') a += p.throwAt ? ', then throws a bottle into ' + where(p.throwAt[0], p.throwAt[1]) + '.' : '. Now tap where the bottle lands.';
     else if (p.card === 'sig') {
@@ -140,7 +150,7 @@ window.PUI = (() => {
     if (!planning) return;
     const s = me(), p = s.plan, list = cards();
     $('actQ').textContent = !p.chosen ? '1. WHERE TO?' : mode === 'target' ? '3. WHERE TO AIM?' : '2. THEN WHAT?';
-    $('actInfo').textContent = s.ghost ? 'GHOST' : 'BOTTLES ' + s.bottles + ' · CHARGES ' + s.charges;
+    $('actInfo').textContent = s.ghost ? 'GHOST · KNOCKS ' + s.knocks + ' · CANDLES ' + G.candles : 'BOTTLES ' + s.bottles + ' · CHARGES ' + s.charges + ' · CANDLES ' + G.candles;
     $('cards').innerHTML = list.map(k => `<button class="card${k.gold ? ' gold' : ''}${p.card === k.id ? ' sel' : ''}" data-id="${k.id}" ${k.ok ? '' : 'disabled'} style="${p.card === k.id ? 'border-color:' + s.color : ''}"><b>${k.title}</b><span>${k.desc}</span><i class="${k.warm ? 'warm' : ''}">${k.cost}</i></button>`).join('')
       || '<div class="empty">Your choices for that square show up here.</div>';
     for (const b of $('cards').querySelectorAll('button')) b.onclick = () => pick(b.dataset.id);
@@ -182,7 +192,7 @@ window.PUI = (() => {
   function marks(c, s, tc) {
     const p = s.plan, b = s.reachB, pulse = 0.5 + 0.5 * Math.sin(tc * 3);
     if (mode !== 'target') for (const k in b.dist) {
-      const [i, j] = k.split(',').map(Number), d = b.dist[k], q = s.ghost || d <= quiet(s);
+      const [i, j] = k.split(',').map(Number), d = b.dist[k], q = s.ghost || (d <= quiet(s) && !creaky(pathTo(b, i, j)));
       if (d === 0) continue;
       // quiet and loud differ in shape too (solid vs dashed edge), not only in colour
       sq(c, i, j, q ? 'rgba(236,230,216,0.22)' : 'rgba(224,150,60,0.28)', q ? 'rgba(236,230,216,0.7)' : 'rgba(240,160,70,0.9)', !q);

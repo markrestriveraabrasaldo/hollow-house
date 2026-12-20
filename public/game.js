@@ -36,8 +36,13 @@ const DOORWAYS = [
 const BASE = JSON.parse(JSON.stringify({ walk: GRID.walk, blockR: GRID.blockR, blockD: GRID.blockD }));
 const OCCA = new Uint8Array(OCC_W * OCC_H);
 let closedDoors = [];
-function applyDoors(open) {
+// with two players the bedroom wing is boarded up, so a small group has a smaller house
+const WING = []; for (let j = 0; j < 7; j++) for (let i = 19; i < 28; i++) WING.push([i, j]);
+const WING_DOORS = [0, 4, 6];
+const inWing = (i, j) => j < 7 && i >= 19;
+function applyDoors(open, sealed) {
   const b = JSON.parse(JSON.stringify(BASE)); GRID.walk = b.walk; GRID.blockR = b.blockR; GRID.blockD = b.blockD;
+  if (sealed) for (const [i, j] of WING) GRID.walk[j][i] = 0;
   for (let k = 0; k < OCCA.length; k++) OCCA[k] = OCC.charCodeAt(k) === 49 ? 1 : 0;
   closedDoors = DOORWAYS.filter((_, n) => !open.includes(n));
   for (const d of closedDoors) {
@@ -58,19 +63,34 @@ function worstTrap() {
 }
 // three to five of the seven a game, redrawn until no group of more than a few squares hangs off a single square:
 // every room keeps at least two ways out
-function pickDoors() {
-  for (let tries = 0; tries < 200; tries++) {
-    const n = 3 + (Math.random() * 3 | 0), open = DOORWAYS.map((_, k) => k).sort(() => Math.random() - 0.5).slice(0, n).sort((a, b) => a - b);
-    applyDoors(open); if (worstTrap() <= 3) return open;
+// Two doorways are never open between the same two rooms side by side: the two kitchen-to-bedroom doors are two
+// squares apart, and the lower living-room door sits two squares below the wide opening, which made a room a sieve.
+const NEVER = [5], PAIRS = [[0, 6]];
+function pickDoors(sealed) {
+  const pool = DOORWAYS.map((_, k) => k).filter(k => !NEVER.includes(k) && !(sealed && WING_DOORS.includes(k)));
+  for (let tries = 0; tries < 300; tries++) {
+    const n = Math.min(pool.length, 2 + (Math.random() * 3 | 0)), open = pool.slice().sort(() => Math.random() - 0.5).slice(0, n).sort((a, b) => a - b);
+    if (PAIRS.some(([a, b]) => open.includes(a) && open.includes(b))) continue;
+    applyDoors(open, sealed); if (worstTrap() <= 3) return open;
   }
-  const all = DOORWAYS.map((_, k) => k); applyDoors(all); return all;
+  applyDoors(pool.filter(k => k !== 6), sealed); return pool.filter(k => k !== 6);
 }
 // keys: one in each part of the house, from spots that are fair (not on the Listener, not by the door)
-const KEY_SPOTS = [
-  [[5, 5], [1, 1], [8, 1], [2, 4], [4, 12], [1, 9]],
-  [[23, 1], [21, 2], [17, 2], [12, 1], [20, 5], [16, 5]],
-  [[25, 11], [25, 13], [18, 12], [26, 9], [19, 13], [23, 10]],
-];
+// one key per part of the house; with more players there are more parts with a key, and more keys are needed
+const REGIONS = {
+  'living room': { keys: [[5, 5], [1, 1], [8, 1], [2, 4]], drawers: [[3, 1], [8, 2], [2, 5]] },
+  study: { keys: [[4, 12], [1, 9]], drawers: [[2, 10], [5, 13], [4, 9]] },
+  kitchen: { keys: [[12, 1], [16, 5], [17, 2]], drawers: [[13, 1], [15, 1], [17, 3]] },
+  bedroom: { keys: [[23, 1], [21, 2], [20, 5]], drawers: [[22, 1], [24, 5], [21, 4]], wing: true },
+  'storage room': { keys: [[25, 11], [26, 9], [19, 13]], drawers: [[18, 12], [23, 10], [25, 13]] },
+};
+// by number of players: keys in the house, keys needed, revive candles, and whether the bedroom wing is boarded up
+const SCALE = { 1: { keys: 3, need: 2, candles: 4, sealed: true }, 2: { keys: 3, need: 2, candles: 4, sealed: true }, 3: { keys: 4, need: 3, candles: 3, sealed: false }, 4: { keys: 5, need: 3, candles: 3, sealed: false } };
+const FUSE = [21, 8], RADIO = [6, 4], LIT_BY_FUSE = ['hallway', 'foyer'], FUSE_RECTS = [[90, 372, 1100, 90], [400, 462, 370, 210]];
+const drawerAt = (i, j) => G.drawers.find(d => d.i === i && d.j === j);
+const creakAt = (i, j) => G.creaks.some(([a, b]) => a === i && b === j);
+// the radio can be switched on from anywhere you could throw a bottle to it
+const radioReach = (i, j) => G.radio.left <= 0 && G.radio.uses > 0 && Math.hypot(i - RADIO[0], j - RADIO[1]) <= 4.3 && inSight(i, j, RADIO[0], RADIO[1]);
 const occ = (x, y) => { const cx = x >> 2, cy = y >> 2; return cx < 0 || cy < 0 || cx >= OCC_W || cy >= OCC_H || OCCA[cy * OCC_W + cx] === 1; };
 const walk = (i, j) => i >= 0 && j >= 0 && i < COLS && j < ROWS && GRID.walk[j][i] === 1;
 function canGo(i, j, di, dj) {
@@ -104,7 +124,7 @@ const TIPS = [
   'One square is silent. Two or three squares can be heard.',
   'The Listener is blind. It goes to the loudest sound of the round.',
   'A smashed bottle is louder than any footstep.',
-  'The Stalker does not move while a torch is on it.',
+  'A light holds the Stalker for two rounds at most. On the third it pushes through and lunges.',
   'A hidden survivor is safe, as long as they got there quietly.',
   'A torch that is off shows you nothing, and hides nothing from the Stalker.',
   'Keys, bottles and hiding places only show where a torch is pointing.',
@@ -112,8 +132,13 @@ const TIPS = [
   'A bottle never flies through a wall, but it does fly through an open doorway.',
   'A pounding heart means something is close to you.',
   'Ghosts can see creatures that are near them.',
-  'Stand beside a fallen friend to bring them back.',
-  'Ghosts can knock. The Listener cannot tell the difference.',
+  'Stand beside a fallen friend to bring them back, while the candles last.',
+  'Ghosts can knock a few times. Each key found gives every ghost one more knock.',
+  'Drawers can hide a key or a bottle. Searching one makes a small noise.',
+  'Loose boards are marked on the floor. Step on one and you are heard.',
+  'The fuse box lights the hallway and the foyer for three rounds, but everyone hears it.',
+  'The radio plays for three rounds and draws the Listener to it.',
+  'Each fallen friend you bring back burns a candle. When the candles are gone, ghosts stay ghosts.',
   'The noise meter fades by one each round. Past halfway the Stalker speeds up, and near the top the Listener does too.',
   'You only see a creature inside a torch beam.',
   'Two torches cover more of a room than one.',
@@ -135,6 +160,8 @@ const SIG = {
   Mom: { t: 'hush', name: 'HUSH', short: 'Hush', text: 'You and anyone within 2 squares move silently. Noise drops by 3.', cost: 'Silent', range: 0, sight: false },
 };
 const MAXCH = 3;
+// every key found gives each survivor a charge back, and each ghost one more knock
+function keyFound() { for (const q of G.surv) { q.charges = Math.min(MAXCH, (q.charges || 0) + 1); q.knocks = Math.min(3, (q.knocks || 0) + 1); } }
 const cellOf = (x, y) => [Math.round((x - OX) / T), Math.round((y - OY) / T)];
 // a bottle or flare flies in a straight line and never through a wall (an open doorway lets it into the next room)
 function inSight(i0, j0, i1, j1) {
@@ -159,26 +186,43 @@ const tip = () => 'TIP  ' + TIPS[Math.random() * TIPS.length | 0];
 const PEOPLE = [['Dad', '#d79a3a'], ['Mia', '#4fb3bd'], ['Leo', '#9bb84a'], ['Mom', '#c77fb0']];
 let G, cam = { x: 640, y: 360, z: 1 }, camTo = { x: 640, y: 360, z: 1 }, tclock = 0;
 function newGame(names) {
-  const doors = pickDoors(), keys = KEY_SPOTS.map(l => { const ok = l.filter(([i, j]) => walk(i, j)); const [i, j] = ok[Math.random() * ok.length | 0]; return { t: 'key', i, j }; });
   const starts = [[11, 10], [12, 10], [13, 10], [12, 11]], use = PEOPLE.map((p, n) => [...p, n]).filter(p => !names || names.includes(p[0]));
+  const C = SCALE[Math.max(1, Math.min(4, use.length))], doors = pickDoors(C.sealed), rnd = a => a[Math.random() * a.length | 0];
+  // keys: one in each of a few parts of the house; about half lie in the open, the rest are shut in a drawer
+  const regions = Object.keys(REGIONS).filter(r => !(C.sealed && REGIONS[r].wing)).sort(() => Math.random() - 0.5).slice(0, C.keys);
+  const drawers = [], items = [];
+  for (const r of Object.keys(REGIONS)) if (!(C.sealed && REGIONS[r].wing)) for (const [i, j] of REGIONS[r].drawers) if (walk(i, j)) drawers.push({ i, j, has: null, open: false, r });
+  for (const r of regions) {
+    const inside = drawers.filter(d => d.r === r), floor = REGIONS[r].keys.filter(([i, j]) => walk(i, j));
+    if (inside.length && (Math.random() < 0.5 || !floor.length)) rnd(inside).has = 'key'; else { const [i, j] = rnd(floor); items.push({ t: 'key', i, j }); }
+  }
+  for (const d of drawers) if (!d.has && Math.random() < 0.4) d.has = 'bottle';
+  for (const b of [[12, 4], [3, 10], [20, 8], [17, 11]]) if (walk(b[0], b[1])) items.push({ t: 'bottle', i: b[0], j: b[1] });
+  // a few loose boards: shown faintly, and anyone who steps on one is heard
+  const busy = new Set([...starts, FUSE, RADIO, ...items.map(t => [t.i, t.j]), ...drawers.map(d => [d.i, d.j]), ...Object.keys(HIDES).map(k => k.split(',').map(Number)), ...DOORWAYS.filter(d => d.walk).map(d => d.walk)].map(([i, j]) => key(i, j)));
+  const floorSq = []; for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) if (walk(i, j) && !busy.has(key(i, j)) && !(j >= 9 && i >= 8 && i <= 15)) floorSq.push([i, j]);
+  const creaks = floorSq.sort(() => Math.random() - 0.5).slice(0, 6);
+  const ls = [[25, 5], [17, 5], [16, 4]].find(([i, j]) => walk(i, j));
   G = {
     round: 1, phase: 'cover', cur: 0, mode: 'move', noise: 0, keys: 0, event: null, busy: false,
-    surv: use.map(([name, color, n]) => ({ name, color, i: starts[n][0], j: starts[n][1], x: px(starts[n][0]), y: py(starts[n][1]), ang: -Math.PI / 2, torch: true, alive: true, hidden: false, bottles: name === 'Mia' ? 2 : 0, charges: use.length <= 2 ? 3 : 2, plan: null, ghost: false, body: null, flick: Math.random() * 9 })),
-    doors, items: [...keys, { t: 'bottle', i: 12, j: 4 }, { t: 'bottle', i: 3, j: 10 }, { t: 'bottle', i: 20, j: 8 }, { t: 'bottle', i: 17, j: 11 }],
-    lis: { i: 25, j: 5, x: px(25), y: py(5), rot: Math.PI, heard: null, show: 0 },
-    sta: { i: 2, j: 2, x: px(2), y: py(2), rot: 0, show: 0, frozen: false },
+    need: C.need, keysTotal: C.keys, candles: C.candles, sealed: C.sealed, drawers, creaks, fuse: 0, radio: { left: 0, uses: 2 },
+    surv: use.map(([name, color, n]) => ({ name, color, i: starts[n][0], j: starts[n][1], x: px(starts[n][0]), y: py(starts[n][1]), ang: -Math.PI / 2, torch: true, alive: true, hidden: false, bottles: name === 'Mia' ? 2 : 0, charges: use.length <= 2 ? 3 : 2, knocks: 2, plan: null, ghost: false, body: null, flick: Math.random() * 9 })),
+    doors, items,
+    lis: { i: ls[0], j: ls[1], x: px(ls[0]), y: py(ls[1]), rot: Math.PI, heard: null, show: 0 },
+    sta: { i: 2, j: 2, x: px(2), y: py(2), rot: 0, show: 0, frozen: false, held: 0 },
     rings: [], fx: [], flash: 0, blocks: [], flares: [],
   };
   rollEvent(); hud();
 }
 function rollEvent() {
   const r = Math.random();
-  G.event = G.round === 1 ? null : r < 0.3 ? { t: 'flicker', text: 'The torches are dying. Every beam is short this round.' } : r < 0.55 ? { t: 'slam', door: Math.random() * DOORS.length | 0, text: 'Somewhere a door will slam. It will be heard.' } : null;
+  const dl = DOORS.map((d, n) => n).filter(n => walk(DOORS[n][0], DOORS[n][1]));
+  G.event = G.round === 1 ? null : r < 0.3 ? { t: 'flicker', text: 'The torches are dying. Every beam is short this round.' } : r < 0.55 ? { t: 'slam', door: dl[Math.random() * dl.length | 0], text: 'Somewhere a door will slam. It will be heard.' } : null;
   $('event').innerHTML = G.event ? '<b>THIS ROUND</b> ' + G.event.text : '';
 }
 function hud() {
   $('round').textContent = 'ROUND ' + G.round;
-  $('keys').innerHTML = 'KEYS <b>' + Math.min(G.keys, 2) + '</b> / 2';
+  $('keys').innerHTML = 'KEYS <b>' + Math.min(G.keys, G.need) + '</b> / ' + G.need + ' · CANDLES <b>' + G.candles + '</b>';
   let h = ''; for (let n = 0; n < 12; n++) h += `<i style="height:${5 + n * 1.5}px;opacity:${n < G.noise ? 1 : 0.22};background:${n >= 6 ? '#d9553a' : '#d6cfba'}"></i>`;
   $('noise').innerHTML = h;
 }
@@ -206,7 +250,8 @@ function sees(s, x, y) {
   return true;
 }
 const inFlare = (x, y) => { const [i, j] = cellOf(x, y); return (G.flares || []).some(f => Math.abs(i - f.i) <= 1 && Math.abs(j - f.j) <= 1); };
-const litByAny = (x, y) => G.surv.some(s => sees(s, x, y)) || inFlare(x, y);
+const inFuse = (x, y) => G.fuse > 0 && LIT_BY_FUSE.includes(room(x, y));
+const litByAny = (x, y) => G.surv.some(s => sees(s, x, y)) || inFlare(x, y) || inFuse(x, y);
 
 // ---------------------------------------------------------------- planning (the phone, passed around)
 function cur() { return G.surv[G.cur]; }
@@ -221,7 +266,7 @@ function startTurn() {
 }
 function beginPlan() {
   const s = cur(); $('cover').style.display = 'none'; G.phase = 'plan'; G.mode = 'move';
-  s.plan = { i: s.i, j: s.j, path: [[s.i, s.j]], ang: s.ang, torch: s.torch, throwAt: null, hide: s.hidden, picked: true, knock: false, sig: null }; if (s.ghost) s.plan.torch = false;
+  s.plan = { i: s.i, j: s.j, path: [[s.i, s.j]], ang: s.ang, torch: s.torch, throwAt: null, hide: s.hidden, picked: true, knock: false, sig: null, act: null }; if (s.ghost) s.plan.torch = false;
   s.reachB = bfs(s.i, s.j, range(s));
   camTo = { x: s.x, y: s.y, z: 2.4 }; MIA.x = s.x; MIA.y = s.y; PANW = 300;
   if (window.PUI) return PUI.begin(s);
@@ -325,8 +370,8 @@ async function reveal() {
   const sigOf = s => s.alive && !s.ghost && s.plan.sig && s.charges > 0 && SIG[s.name] && s.plan.sig.t === SIG[s.name].t ? s.plan.sig : null;
   const hushers = movers.filter(s => sigOf(s) && sigOf(s).t === 'hush');
   for (const s of movers) {
-    const p = s.plan; s.loud = !s.ghost && p.path.length - 1 > quiet(s); s.hidden = false; s.torch = !s.ghost && p.torch;
-    if (s.loud && hushers.some(m => Math.abs(m.plan.i - p.i) + Math.abs(m.plan.j - p.j) <= 2)) s.loud = false;
+    const p = s.plan; s.creak = !s.ghost && p.path.slice(1).find(([i, j]) => creakAt(i, j)); s.loud = !s.ghost && (p.path.length - 1 > quiet(s) || !!s.creak); s.hidden = false; s.torch = !s.ghost && p.torch;
+    if (s.loud && hushers.some(m => Math.abs(m.plan.i - p.i) + Math.abs(m.plan.j - p.j) <= 2)) s.loud = s.creak = false;
   }
   for (const m of hushers) { m.charges--; G.noise = Math.max(0, G.noise - 3); }
   if (hushers.length) { say(hushers[0].name + ' hushes everyone near her. Not a sound.', 3); hud(); }
@@ -342,26 +387,47 @@ async function reveal() {
     if (s.ghost) continue;
     s.ang = s.plan.ang;
     if (s.loud) { noises.push({ i: s.i, j: s.j, v: 2, who: s.name }); ring(s.x, s.y); G.noise = Math.min(12, G.noise + 1); }
+    if (s.creak) { const [ci, cj] = s.creak; tone('sawtooth', 70, 140, 0.35, 0.25, px(ci)); ring(px(ci), py(cj)); say('A loose board groans under ' + s.name + '.', 2.5); }
     const over = s.name === 'Leo' ? s.plan.path : [[s.i, s.j]];
     for (const it of G.items.filter(it => over.some(([a, b]) => it.i === a && it.j === b))) {
-      if (it.t === 'key') { G.keys++; it.gone = true; for (const q of G.surv) q.charges = Math.min(MAXCH, (q.charges || 0) + 1); tone('sine', 1320, 1320, 0.5, 0.25, s.x); tone('sine', 1980, 1980, 0.7, 0.18, s.x, 0.12); say(s.name + ' found a key in the ' + room(s.x, s.y) + '.', 3); await sleep(900); }
+      if (it.t === 'key') { G.keys++; it.gone = true; keyFound(); tone('sine', 1320, 1320, 0.5, 0.25, s.x); tone('sine', 1980, 1980, 0.7, 0.18, s.x, 0.12); say(s.name + ' found a key in the ' + room(s.x, s.y) + '.', 3); await sleep(900); }
       else if (s.bottles < 2) { s.bottles++; it.gone = true; }
     }
     G.items = G.items.filter(it => !it.gone);
   }
+  // the house's own things: drawers, the fuse box and the radio
+  for (const s of movers) {
+    if (!s.alive || s.ghost) continue; const a = s.plan.act;
+    if (a === 'search') {
+      const d = drawerAt(s.i, s.j); if (!d || d.open) continue;
+      d.open = true; noises.push({ i: s.i, j: s.j, v: 1, who: 'drawer' }); hiss(0.25, 0.3, 900, 'bandpass', s.x, 0, 3); ring(s.x, s.y);
+      if (d.has === 'key') { G.keys++; keyFound(); tone('sine', 1320, 1320, 0.5, 0.25, s.x); tone('sine', 1980, 1980, 0.7, 0.18, s.x, 0.12); say(s.name + ' finds a key in a drawer!', 3); }
+      else if (d.has === 'bottle') { if (s.bottles < 2) s.bottles++; else G.items.push({ t: 'bottle', i: s.i, j: s.j }); say(s.name + ' finds a bottle in a drawer.', 3); }
+      else say(s.name + ' searches a drawer. Nothing.', 2.5);
+      d.has = null; hud(); await sleep(1100);
+    } else if (a === 'fuse' && s.i === FUSE[0] && s.j === FUSE[1] && G.fuse <= 0) {
+      G.fuse = 3; noises.push({ i: s.i, j: s.j, v: 5, who: 'fuse' }); G.noise = Math.min(12, G.noise + 2); tone('square', 60, 60, 0.4, 0.3, s.x); hiss(0.3, 0.6, 3000, 'highpass', s.x); ring(s.x, s.y, true);
+      say(s.name + ' throws the fuse. The hallway and the foyer light up. Loud.', 3.5); hud(); await sleep(1500);
+    } else if (a === 'radio' && radioReach(s.i, s.j)) {
+      G.radio.left = 3; G.radio.uses--; say(s.name + ' switches on the radio in the ' + room(px(RADIO[0]), py(RADIO[1])) + '.', 3); await sleep(900);
+    }
+  }
+  if (G.radio.left > 0) { const x = px(RADIO[0]), y = py(RADIO[1]); for (const at of [0, 0.25, 0.5]) tone('square', 300 + Math.random() * 400, 200, 0.18, 0.06, x, at); ring(x, y, true); noises.push({ i: RADIO[0], j: RADIO[1], v: 3, who: 'radio' }); G.radio.left--; }
   hud(); await sleep(350);
   for (const [m, who] of [[G.lis, 'The Listener'], [G.sta, 'The Stalker']]) if (catchCheck(m, who)) await sleep(2200);
   // a living friend beside a body brings that survivor back
   for (const g of G.surv.filter(s => s.ghost)) {
     if (!g.body) continue; const near = bfs(g.body[0], g.body[1], 3).dist, by = G.surv.find(s => s.alive && near[key(s.i, s.j)] <= (s.name === 'Mom' ? 3 : 1));
     if (!by || !g.ghost || !g.body) continue;
-    g.ghost = false; g.alive = true; g.torch = true; g.i = g.body[0]; g.j = g.body[1]; g.x = px(g.i); g.y = py(g.j); g.body = null; g.ang = by.ang;
+    if (G.candles <= 0) { if (!g.toldNoCandle) { say('No candles left. ' + g.name + ' cannot come back.', 3); g.toldNoCandle = true; } continue; }
+    G.candles--; g.ghost = false; g.alive = true; g.torch = true; g.i = g.body[0]; g.j = g.body[1]; g.x = px(g.i); g.y = py(g.j); g.body = null; g.ang = by.ang;
     for (const [f, at] of [[440, 0], [523.3, 0.16], [659.3, 0.32], [880, 0.5]]) tone('sine', f, f, 1.1, 0.16, g.x, at);
-    ring(g.x, g.y); say(by.name + ' brought ' + g.name + ' back.', 4); await sleep(1700);
+    ring(g.x, g.y); say(by.name + ' brought ' + g.name + ' back. ' + (G.candles ? G.candles + (G.candles === 1 ? ' candle' : ' candles') + ' left.' : 'That was the last candle.'), 4); hud(); await sleep(1700);
   }
-  for (const g of G.surv.filter(s => s.ghost && s.plan.knock)) {
+  for (const g of G.surv.filter(s => s.ghost && s.plan.knock && s.knocks > 0)) {
+    g.knocks--;
     for (const at of [0, 0.22, 0.44]) { tone('sine', 170, 70, 0.14, 0.9, g.x, at); hiss(0.05, 0.25, 500, 'lowpass', g.x, at); }
-    ring(g.x, g.y, true); noises.push({ i: g.i, j: g.j, v: 4, who: 'knock' }); G.noise = Math.min(12, G.noise + 1);
+    ring(g.x, g.y, true); noises.push({ i: g.i, j: g.j, v: 1.5, who: 'knock' }); G.noise = Math.min(12, G.noise + 1);
     say(g.name + ' knocks in the ' + room(g.x, g.y) + '. The Listener heard it.', 4); hud(); await sleep(1700);
   }
   // signature moves: they change the house, and the creatures react to the house
@@ -413,12 +479,15 @@ async function reveal() {
   } else { sfx.croak(L.x, 0.35); say('It is listening.', 2.5); await sleep(900); }
   await sleep(400);
   // 4. the Stalker walks, unless a torch held it when the round began to turn
-  const S = G.sta; S.frozen = litByAny(S.x, S.y);
-  if (S.frozen) { say('A torch is on the Stalker. It does not move.', 3); await sleep(1500); }
+  // light holds it for two rounds in a row at most; the third, it pushes through and lunges
+  const S = G.sta, lit = litByAny(S.x, S.y); S.frozen = lit && (S.held || 0) < 2; S.held = S.frozen ? (S.held || 0) + 1 : 0;
+  const lunge = lit && !S.frozen;
+  if (S.frozen) { say(S.held === 2 ? 'The Stalker strains against the light. It will not hold much longer.' : 'A light is on the Stalker. It does not move.', 3); await sleep(1500); }
   else {
+    if (lunge) { say('The Stalker pushes through the light!', 3); sfx.croak(S.x, 0.5); await sleep(900); }
     const b = bfs(S.i, S.j, 60), prey = alive().filter(s => !s.hidden && key(s.i, s.j) in b.dist).sort((a, c) => b.dist[key(a.i, a.j)] - b.dist[key(c.i, c.j)])[0];
     if (prey) {
-      const p = pathTo(b, prey.i, prey.j), ssp = G.noise >= 6 ? 2 : 1;
+      const p = pathTo(b, prey.i, prey.j), ssp = lunge || G.noise >= 6 ? 2 : 1;
       say('A floorboard creaks in the ' + room(S.x, S.y) + '.', 3);
       for (let k = 1; k < p.length && k <= ssp; k++) { sfx.creak(px(p[k][0])); await sleep(520); await glide(S, p[k][0], p[k][1], 420); await sleep(380); if (catchCheck(S, 'The Stalker')) { await sleep(2200); break; } }
     }
@@ -427,8 +496,9 @@ async function reveal() {
   await sleep(700);
   const left = alive();
   if (!left.length) return finish('NO ONE GOT OUT', 'The house keeps you all. You lasted ' + G.round + ' rounds.');
-  if (G.keys >= 2 && left.every(inExit)) return finish(left.length === G.surv.length ? 'EVERYONE GOT OUT' : left.length + ' OF ' + G.surv.length + ' GOT OUT', 'The door gave way on round ' + G.round + '.');
-  if (G.keys >= 2) say('You have both keys. Get everyone to the front door.', 4);
+  if (G.keys >= G.need && left.every(inExit)) return finish(left.length === G.surv.length ? 'EVERYONE GOT OUT' : left.length + ' OF ' + G.surv.length + ' GOT OUT', 'The door gave way on round ' + G.round + '.');
+  if (G.keys >= G.need) say('You have the keys you need. Get everyone to the front door.', 4);
+  if (G.fuse > 0 && --G.fuse === 0) say('The fuse blows. The lights go out.', 3);
   for (const f of G.flares) f.left--; for (const b of G.blocks) b.left--;
   G.flares = G.flares.filter(f => f.left > 0); G.blocks = G.blocks.filter(b => b.left > 0);
   G.noise = Math.max(0, G.noise - 1); G.round++; G.cur = 0; rollEvent(); hud();
@@ -479,8 +549,10 @@ function draw(dt) {
     const g = dx.createRadialGradient(s.x, s.y, 6, s.x, s.y, reach()); g.addColorStop(0, `rgba(0,0,0,${fl})`); g.addColorStop(0.55, `rgba(0,0,0,${fl * 0.8})`); g.addColorStop(1, 'rgba(0,0,0,0)');
     dx.fillStyle = g; poly(dx, pts); dx.fill(); cones.push({ s, pts, fl });
   }
+  if (G.fuse > 0) { dx.fillStyle = 'rgba(0,0,0,0.8)'; for (const [x, y, w, h] of FUSE_RECTS) dx.fillRect(x, y, w, h); }
   for (const f of G.flares) { const x = px(f.i), y = py(f.j), g = dx.createRadialGradient(x, y, 10, x, y, T * 2.2); g.addColorStop(0, 'rgba(0,0,0,0.95)'); g.addColorStop(0.6, 'rgba(0,0,0,0.8)'); g.addColorStop(1, 'rgba(0,0,0,0)'); dx.fillStyle = g; dx.fillRect(x - T * 2.2, y - T * 2.2, T * 4.4, T * 4.4); }
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(dark, 0, 0, cv.width, cv.height); world(ctx);
+  if (G.sealed) { const x = OX + 18.5 * T, y = OY - T / 2 - 20, w = 1190 - x, h = OY + 6.5 * T - y; ctx.fillStyle = 'rgba(0,0,0,0.85)'; ctx.fillRect(x, y, w, h); ctx.strokeStyle = '#4a3420'; ctx.lineWidth = 9; for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.moveTo(x + 10, y + 60 + k * 90); ctx.lineTo(x + w - 10, y + 30 + k * 90); ctx.stroke(); } ctx.fillStyle = 'rgba(214,207,186,0.6)'; ctx.font = "600 18px 'IBM Plex Mono', monospace"; ctx.textAlign = 'center'; ctx.fillText('BOARDED UP', x + w / 2, y + h / 2 + 6); }
   // on a phone the rooms show faintly through the dark while you plan, so walls and doorways can be read
   if (plan && PHONEV && img.house.complete && img.house.naturalWidth) { ctx.save(); ctx.globalAlpha = 0.2; ctx.drawImage(img.house, 0, 0, 1280, 720); ctx.restore(); }
   for (const f of G.flares) { const x = px(f.i), y = py(f.j); ctx.save(); ctx.beginPath(); ctx.rect(x - T * 1.5, y - T * 1.5, T * 3, T * 3); ctx.clip(); monsters(); ctx.restore(); ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(x, y, 4, x, y, T * 2); g.addColorStop(0, 'rgba(255,120,80,0.28)'); g.addColorStop(1, 'rgba(255,120,80,0)'); ctx.fillStyle = g; ctx.fillRect(x - T * 2, y - T * 2, T * 4, T * 4); ctx.globalCompositeOperation = 'source-over'; }
@@ -512,6 +584,18 @@ function draw(dt) {
       ctx.restore();
       lab(it.t === 'key' ? 'KEY' : 'BOTTLE', x, y + 17 * sc + (plan ? 3 : 6), `rgba(${col},0.95)`);
     }
+    // drawers, the fuse box and the radio: shown where a torch reaches or right beside you, like hiding places
+    const seen = (x, y) => inFlare(x, y) || inFuse(x, y) || (plan ? (sees(me, x, y) || Math.hypot(me.x - x, me.y - y) < 44) : G.surv.some(s => s.alive && (sees(s, x, y) || Math.hypot(s.x - x, s.y - y) < 44)));
+    for (const d of G.drawers) {
+      const x = px(d.i), y = py(d.j); if (!seen(x, y)) continue;
+      ctx.strokeStyle = d.open ? 'rgba(200,170,120,0.3)' : 'rgba(214,180,120,0.85)'; ctx.lineWidth = 1.6; ctx.strokeRect(x - 11, y - 8, 22, 16); ctx.beginPath(); ctx.moveTo(x - 11, y); ctx.lineTo(x + 11, y); ctx.stroke();
+      ctx.fillStyle = ctx.strokeStyle; ctx.fillRect(x - 2, y - 5, 4, 2); ctx.fillRect(x - 2, y + 3, 4, 2);
+      lab(d.open ? 'EMPTY' : 'DRAWER', x, y + 18 + (plan ? 0 : 4), d.open ? 'rgba(200,170,120,0.5)' : 'rgba(214,180,120,0.95)');
+    }
+    { const x = px(FUSE[0]), y = py(FUSE[1]); if (seen(x, y)) { ctx.strokeStyle = G.fuse > 0 ? '#f3d36b' : 'rgba(243,211,107,0.8)'; ctx.lineWidth = 1.8; ctx.strokeRect(x - 9, y - 12, 18, 24); ctx.beginPath(); ctx.moveTo(x + 2, y - 8); ctx.lineTo(x - 3, y + 1); ctx.lineTo(x + 3, y + 1); ctx.lineTo(x - 2, y + 9); ctx.stroke(); lab('FUSE BOX', x, y + 22 + (plan ? 0 : 4), 'rgba(243,211,107,0.95)'); } }
+    { const x = px(RADIO[0]), y = py(RADIO[1]), on = G.radio.left > 0; if (seen(x, y) || on) { ctx.strokeStyle = on ? '#9fd3ff' : 'rgba(159,211,255,0.8)'; ctx.lineWidth = 1.8; ctx.strokeRect(x - 12, y - 7, 24, 15); ctx.beginPath(); ctx.arc(x - 4, y + 0.5, 4, 0, 7); ctx.moveTo(x + 4, y - 3); ctx.lineTo(x + 9, y - 3); ctx.moveTo(x + 4, y + 1); ctx.lineTo(x + 9, y + 1); ctx.moveTo(x - 8, y - 7); ctx.lineTo(x - 2, y - 14); ctx.stroke(); lab(on ? 'RADIO ON' : G.radio.uses ? 'RADIO' : 'RADIO (DEAD)', x, y + 20 + (plan ? 0 : 4), 'rgba(159,211,255,0.95)'); } }
+    // loose boards are always faintly marked: you can plan around them
+    for (const [i, j] of G.creaks) { const x = px(i), y = py(j); ctx.strokeStyle = 'rgba(214,120,80,0.45)'; ctx.lineWidth = 1.2; ctx.setLineDash([3, 3]); for (const o of [-6, 0, 6]) { ctx.beginPath(); ctx.moveTo(x - 12, y + o); ctx.lineTo(x + 12, y + o + 2); ctx.stroke(); } ctx.setLineDash([]); }
     // the fallen: where the body lies, and the ghost itself
     for (const g of G.surv) {
       if (!g.ghost) continue;
