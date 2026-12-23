@@ -134,6 +134,23 @@
     .card span { font-size: 11px; }
   }
   html.resuming #cover::after { content: 'Reconnecting to the game\2026'; font: 400 clamp(18px, 4vh, 40px) 'Special Elite', monospace; letter-spacing: 3px; color: #a39d8a; }
+  /* short cards: one row each, a stripe for the kind, a coloured noise tag; the picked card opens to show its details */
+  #cards { grid-template-columns: 1fr !important; gap: 6px !important; }
+  #cards .card { display: grid !important; grid-template-columns: 1fr auto auto; align-items: center; column-gap: 8px; min-height: 48px !important; padding: 6px 12px 6px 14px !important; border-width: 1.5px; border-left-width: 5px !important; background: #15120d; }
+  #cards .card b { font-size: 14.5px; }
+  #cards .card em { font: 600 11px 'IBM Plex Mono', monospace; color: #8f8a7a; font-style: normal; }
+  #cards .card .nz { margin: 0; padding: 3px 8px; border-radius: 999px; font: 600 10.5px 'IBM Plex Mono', monospace; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; }
+  #cards .nz.silent { background: rgba(120,170,220,0.16); color: #9cc4ec; }
+  #cards .nz.quiet { background: rgba(127,208,122,0.14); color: #9fd49a; }
+  #cards .nz.loud { background: rgba(240,140,70,0.18); color: #f3a466; }
+  #cards .nz.bright { background: rgba(240,205,122,0.18); color: #f0cd7a; }
+  #cards .card.k-here { border-left-color: #5fb8b0 !important; }
+  #cards .card.k-go { border-left-color: #6b6455 !important; }
+  #cards .card.k-item { border-left-color: #7fbf6a !important; }
+  #cards .card.k-special { border-left-color: #c9a24a !important; }
+  #cards .card.k-special b { color: #f0cd7a; }
+  #cards .card.sel { background: #221c13; border-color: var(--you, #f0cd7a); border-left-color: var(--you, #f0cd7a) !important; box-shadow: 0 0 0 1px var(--you, #f0cd7a); }
+  #cards .card span { display: block !important; grid-column: 1 / -1; font-size: 12px !important; line-height: 1.4; color: #cfc7b3; margin-top: 4px; }
 </style>
 </head>
 <body>
