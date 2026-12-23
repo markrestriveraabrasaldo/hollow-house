@@ -204,7 +204,9 @@ window.PUI = (() => {
     if (!planning) { chg.style.display = 'none'; if (pinging) setPing(false); return; }
     // only cards you can use, one short row each; what is special about the square comes first, and only the picked card shows its details
     const FIRST = ['search', 'fuse', 'event', 'radio', 'hide'], rank = k => FIRST.includes(k.id) ? 0 : k.id === 'move' ? 1 : 2;
-    const s = me(), p = s.plan, list = cards().filter(k => k.ok).sort((a, b) => rank(a) - rank(b));
+    const s = me(), p = s.plan, all = cards(), list = all.filter(k => k.ok).sort((a, b) => rank(a) - rank(b));
+    // hidden cards still say why, in one grey line under the rest
+    const why = [...new Set(all.filter(k => !k.ok).map(k => /^(None left|Not here)$/.test(k.cost) ? k.desc : k.cost))];
     $('actQ').textContent = !p.chosen ? '1. WHERE TO?' : mode === 'target' ? '3. WHERE TO AIM?' : '2. THEN WHAT?';
     $('actInfo').textContent = s.ghost ? 'GHOST · HAUNTS ' + s.knocks + ' · CANDLES ' + G.candles : 'BOTTLES ' + s.bottles + ' · CHARGES ' + s.charges + ' · CANDLES ' + G.candles;
     // each row: a coloured stripe for the kind of card, the name, a noise tag, and how many uses are left
@@ -212,6 +214,7 @@ window.PUI = (() => {
     const noise = c => { const t = c.split(' · ')[0], l = t.toLowerCase(); return { t: t.replace(/, at the radio| where it lands|: loose board/i, '').replace(/^Safe only if you get there quietly$/, 'Quiet only').replace(/^Bright.*$/i, 'Bright').replace(/^Loud bang$/i, 'Loud').replace(/^A small noise$/i, 'Little noise').replace(/^A noise$/i, 'Noise'), c: /silent/.test(l) ? 'silent' : /quiet/.test(l) ? 'quiet' : /bright/.test(l) ? 'bright' : /loud|noise|bang/.test(l) ? 'loud' : 'quiet' }; };
     const left = c => { const m = c.match(/(\d+) (charge|use|left|haunt)/); return m ? '×' + m[1] : ''; };
     $('cards').innerHTML = list.map(k => { const n = noise(k.cost), on = p.card === k.id; return `<button class="card k-${kind(k)}${on ? ' sel' : ''}" data-id="${k.id}" style="${on ? '--you:' + s.color : ''}"><b>${on ? '✓ ' : ''}${k.title}</b><em>${left(k.cost)}</em><i class="nz ${n.c}">${n.t}</i>${on ? '<span>' + k.desc + '</span>' : ''}</button>`; }).join('')
+      + (why.length ? '<div class="why">' + why.join(' ') + '</div>' : '')
       || '<div class="empty">Your choices for that square show up here.</div>';
     for (const b of $('cards').querySelectorAll('button')) b.onclick = () => pick(b.dataset.id);
     const tipNow = coach(s, p, list);
